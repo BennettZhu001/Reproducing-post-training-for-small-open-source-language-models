@@ -1,0 +1,32 @@
+# Evaluation suites. Sampling evals report avg@n: the mean over problems of the per-problem mean
+# over n samples. More samples shrink only the within-problem part of the variance; the
+# between-problem part is fixed by the benchmark size, which is why AIME (30 problems) gets n=16
+# and is treated as secondary.
+#
+# `domains` defines the forgetting-matrix columns: each domain score is the mean of its primary
+# benchmarks. `knowledge` is never trained on, so it is a pure forgetting probe.
+
+sampling: {temperature: 0.6, top_p: 0.95, max_tokens: 4096}
+
+suites:
+  full:
+    math500: {n: 4}
+    aime24: {n: 16}
+    aime25: {n: 16}
+    gsm8k: {n: 1, temperature: 0.0}
+    humanevalplus: {n: 4}
+    mbppplus: {n: 4}
+    ifeval: {n: 1, temperature: 0.0}
+    mmlu_pro: {n: 1, temperature: 0.0}
+  # every intermediate checkpoint: about a quarter of the cost of `full`
+  lite:
+    math500: {n: 1, temperature: 0.0}
+    humanevalplus: {n: 1, temperature: 0.0}
+    ifeval: {n: 1, temperature: 0.0}
+    mmlu_pro: {n: 1, temperature: 0.0, limit: 500}
+
+domains:
+  math: [math500]
+  code: [humanevalplus, mbppplus]
+  if: [ifeval]
+  knowledge: [mmlu_pro]

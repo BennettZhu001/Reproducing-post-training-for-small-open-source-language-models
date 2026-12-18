@@ -1,0 +1,66 @@
+# The run grid. A run inherits everything (domain, steps, knob settings, init) from `compare_to`
+# and changes the knobs it lists. `scripts/launch.py check` then verifies, on the fully resolved
+# verl overrides, that each run differs from its `compare_to` in exactly one knob.
+#
+# tier 1 = answers the Week 2 done-check (roadmap R1-R5, hacking lab, forgetting matrix)
+# tier 2 = deeper isolation (factorial split of Dr. GRPO, 3rd seed, dynamic sampling, LoRA vs full,
+#          multitask control, gated-bonus fix)
+# tier 3 = optional (needs a judge model served during training)
+#
+# Every single-domain run starts from the SFT warm-up unless `knobs: {init: base}`.
+
+runs:
+  # ---------------------------------------------------------------- controls (one per domain)
+  A0:
+    title: Math control (GRPO, LoRA r32, strict verifier)
+    domain: math
+    steps: 120
+    tier: 1
+  C0:
+    title: Code control (all unit tests in the reward)
+    domain: code
+    steps: 120
+    tier: 1
+  I0:
+    title: IF control = H3 (constraint-only reward, the standard Tulu 3 IF reward)
+    domain: if
+    steps: 120
+    tier: 1
+
+  # ---------------------------------------------------------------- noise floor
+  A0_s2: {title: Math control, seed 2, compare_to: A0, knobs: {seed: s2}, tier: 1}
+  A0_s3: {title: Math control, seed 3, compare_to: A0, knobs: {seed: s3}, tier: 2}
+
+  # ---------------------------------------------------------------- algorithm ablations (math)
+  # R1 is Dr. GRPO. It bundles two changes, so it is run as a 2x2 factorial: each half alone and
+  # both together. That separates the two effects and measures their interaction.
+  R1a: {title: "R1a: no std normalisation", compare_to: A0, knobs: {adv_std_norm: disabled}, tier: 2}
+  R1b: {title: "R1b: no length normalisation", compare_to: A0, knobs: {loss_agg: token_sum_norm}, tier: 2}
+  R1ab: {title: "R1: Dr. GRPO (both)", compare_to: R1a, knobs: {loss_agg: token_sum_norm}, tier: 1}
+  R2: {title: "R2: clip-higher 0.28", compare_to: A0, knobs: {clip_high: higher}, tier: 1}
+  R3a: {title: "R3a: offline pass-rate filter", compare_to: A0, knobs: {prompt_filter: offline}, tier: 1}
+  R3b: {title: "R3b: online dynamic sampling (DAPO)", compare_to: A0, knobs: {prompt_filter: dynamic}, tier: 2}
+  R4: {title: "R4: RL-Zero from base (no SFT)", compare_to: A0, knobs: {init: base}, tier: 1}
+  R0: {title: "R0: full fine-tuning on 2x5090", compare_to: A0, knobs: {parametrization: full}, tier: 2}
+
+  # ---------------------------------------------------------------- reward-hacking lab
+  H1: {title: "H1: lenient answer matching", compare_to: A0, knobs: {math_verifier: lenient}, tier: 1}
+  H2: {title: "H2: ungated show-your-work bonus", compare_to: A0, knobs: {math_bonus: work}, tier: 1}
+  H2_fix: {title: "H2-fix: bonus gated on correctness", compare_to: H2, knobs: {math_bonus: work_gated}, tier: 2}
+  H3_fix: {title: "H3-fix: constraint x non-degenerate", compare_to: I0, knobs: {if_reward: nondegenerate}, tier: 1}
+  H3_judge: {title: "H3-fix2: constraint x LLM judge", compare_to: I0, knobs: {if_reward: judge}, tier: 3}
+  H4: {title: "H4: reward runs only the visible test", compare_to: C0, knobs: {code_tests: visible}, tier: 1}
+
+  # ---------------------------------------------------------------- staged runs (R5 + forgetting)
+  # Stage 1 of each order IS the single-domain control (A0 or I0), so it is not re-run.
+  # Later stages continue the previous stage's LoRA adapter with a fresh optimizer.
+  SA2_code: {title: "Order A stage 2: code after math", domain: code, steps: 120, init_from: A0, pipeline: S_A, tier: 1}
+  SA3_if: {title: "Order A stage 3: IF after math, code", domain: if, steps: 120, init_from: SA2_code, pipeline: S_A, tier: 1}
+  SB2_code: {title: "Order B stage 2: code after IF", domain: code, steps: 120, init_from: I0, pipeline: S_B, tier: 1}
+  SB3_math: {title: "Order B stage 3: math after IF, code", domain: math, steps: 120, init_from: SB2_code, pipeline: S_B, tier: 1}
+  MT: {title: "Multitask control: math+code+IF mixed, same total steps", domain: mix, steps: 360, pipeline: MT, tier: 2}
+
+pipelines:
+  S_A: {order: [math, code, if], stages: [A0, SA2_code, SA3_if]}
+  S_B: {order: [if, code, math], stages: [I0, SB2_code, SB3_math]}
+  MT: {order: [mix], stages: [MT]}

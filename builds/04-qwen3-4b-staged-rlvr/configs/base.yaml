@@ -1,0 +1,106 @@
+# Settings shared by EVERY run in this build (verl 0.10 Hydra keys; also valid on 0.9).
+#
+# Anything an experiment varies is NOT here: it lives in knobs.yaml, which holds each knob's control
+# value. scripts/launch.py refuses to run if a key appears both here and in a knob, so "the control
+# recipe" is exactly base.yaml + the control value of every knob.
+#
+# Placeholders: {BUILD} this directory, {DATA} $T4_DATA, {MODELS} $T4_MODELS, {RUN} the run's dir.
+
+verl:
+  algorithm:
+    adv_estimator: grpo
+    use_kl_in_reward: false
+    # vLLM samples in bf16 with its own kernels; the trainer recomputes log-probs with FSDP kernels.
+    # The two disagree slightly, so the "on-policy" batch is a little off-policy. Truncated
+    # importance sampling (token level, weight capped at 2) corrects most of that. Same for all arms.
+    rollout_correction:
+      rollout_is: token
+      rollout_is_threshold: 2.0
+
+  data:
+    # 64 prompts x 8 samples = 512 rollouts per step.
+    train_batch_size: 64
+    max_prompt_length: 1024
+    # Long enough that truncation is rare for a non-thinking 4B model, so truncation does not
+    # silently become part of every reward. Watch response_length/clip_ratio in the logs.
+    max_response_length: 4096
+    filter_overlong_prompts: true
+    truncation: error
+    shuffle: true
+    # in-loop validation on all three domains, every run: gives transfer/forgetting curves for free
+    val_files:
+      - "{DATA}/rl/math_val.parquet"
+      - "{DATA}/rl/code_val.parquet"
+      - "{DATA}/rl/if_val.parquet"
+
+  actor_rollout_ref:
+    model:
+      use_remove_padding: true
+      enable_gradient_checkpointing: true
+    actor:
+      # 64 prompts / 16 per mini-batch = 4 optimizer updates per rollout batch. This matters: with a
+      # single update per batch the policy ratio is exactly 1, clipping never fires, and the
+      # clip-higher ablation (R2) would be a no-op.
+      ppo_mini_batch_size: 16
+      ppo_epochs: 1
+      use_dynamic_bsz: true
+      # tokens per micro-batch; the logits for 151k-word vocab dominate activation memory
+      ppo_max_token_len_per_gpu: 10240
+      use_kl_loss: false
+      entropy_coeff: 0
+      entropy_from_logits_with_chunking: true
+      optim:
+        weight_decay: 0.0
+        lr_warmup_steps: 5
+        lr_scheduler_type: constant
+        clip_grad: 1.0
+    rollout:
+      name: vllm
+      mode: async
+      n: 8
+      temperature: 1.0
+      top_p: 1.0
+      top_k: -1
+      tensor_model_parallel_size: 1
+      max_num_batched_tokens: 16384
+      # in-loop validation is greedy: deterministic, cheap curves. Final numbers come from eval/.
+      val_kwargs:
+        temperature: 0
+        n: 1
+        do_sample: false
+
+  reward:
+    num_workers: 8
+    reward_manager:
+      name: naive
+    custom_reward_function:
+      path: "{BUILD}/rewards/compute_score.py"
+      name: compute_score
+
+  trainer:
+    project_name: t4-qwen3-4b-staged-rlvr
+    logger: [console, file]
+    nnodes: 1
+    val_before_train: true
+    test_freq: 20
+    save_freq: 40
+    max_actor_ckpt_to_keep: 4
+    resume_mode: auto
+    log_val_generations: 4
+    default_local_dir: "{RUN}/ckpt"
+    rollout_data_dir: "{RUN}/rollouts"
+    validation_data_dir: "{RUN}/val_generations"
+
+# Training data per domain. "mix" is the multitask control for the forgetting matrix.
+domains:
+  math: {train_files: ["{DATA}/rl/math_train.parquet"]}
+  code: {train_files: ["{DATA}/rl/code_train.parquet"]}
+  if: {train_files: ["{DATA}/rl/if_train.parquet"]}
+  mix: {train_files: ["{DATA}/rl/mix_train.parquet"]}
+
+# Keys that legitimately differ between any two runs (identity and output locations).
+identity_keys:
+  - trainer.experiment_name
+  - trainer.default_local_dir
+  - trainer.rollout_data_dir
+  - trainer.validation_data_dir

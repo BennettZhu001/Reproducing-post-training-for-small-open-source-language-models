@@ -1,0 +1,153 @@
+# Every experimental knob in this build, with its CONTROL value and its named VARIANTS.
+#
+# A knob is a bundle of verl keys that only make sense together (e.g. Dr. GRPO's length
+# normalisation needs both a loss mode and a constant). scripts/launch.py check enforces:
+#   1. no key is owned by two knobs, and no knob key also appears in base.yaml;
+#   2. every run with `compare_to` differs from that run in exactly ONE knob (plus identity keys).
+# That turns "change one knob at a time" from a promise into a test.
+#
+# `isolates` says which mechanism the knob probes and therefore which metric is PRIMARY for it.
+# Accuracy is a secondary metric for most knobs: at this scale a 2-point accuracy change is about
+# one standard error, while the mechanism metric (entropy, length, zero-advantage fraction) moves
+# far more clearly.
+
+seed:
+  isolates: "run-to-run noise (the noise floor every other comparison is judged against)"
+  primary_metric: "eval accuracy spread across seeds"
+  # data order, rollout sampling, mini-batch shuffling and LoRA initialisation all move together
+  control:
+    data.seed: 1
+    actor_rollout_ref.rollout.seed: 1
+    actor_rollout_ref.actor.data_loader_seed: 1
+    actor_rollout_ref.actor.fsdp_config.seed: 1
+  variants:
+    s2:
+      data.seed: 2
+      actor_rollout_ref.rollout.seed: 2
+      actor_rollout_ref.actor.data_loader_seed: 2
+      actor_rollout_ref.actor.fsdp_config.seed: 2
+    s3:
+      data.seed: 3
+      actor_rollout_ref.rollout.seed: 3
+      actor_rollout_ref.actor.data_loader_seed: 3
+      actor_rollout_ref.actor.fsdp_config.seed: 3
+
+init:
+  isolates: "what the SFT warm-up buys (R4)"
+  primary_metric: "steps to reach the control's step-40 accuracy; format-error rate at step 0"
+  control:
+    actor_rollout_ref.model.path: "{MODELS}/qwen3-4b-sft"
+  variants:
+    base: {actor_rollout_ref.model.path: "{MODELS}/qwen3-4b-base-chatml"}
+
+parametrization:
+  isolates: "LoRA vs full fine-tuning (R0). LoRA's learning rate is part of the knob because its optimum sits ~10x above full FT's (Thinking Machines, \"LoRA Without Regret\", 2025)."
+  primary_metric: "eval accuracy and cross-domain drop at equal steps"
+  control:
+    trainer.n_gpus_per_node: 1
+    actor_rollout_ref.model.lora_rank: 32
+    actor_rollout_ref.model.lora_alpha: 32
+    actor_rollout_ref.model.target_modules: all-linear
+    actor_rollout_ref.actor.optim.lr: 1.0e-5
+    actor_rollout_ref.actor.fsdp_config.param_offload: true
+    actor_rollout_ref.actor.fsdp_config.optimizer_offload: true
+    actor_rollout_ref.actor.fsdp_config.offload_policy: false
+    # verl casts LoRA adapters to the base weights' dtype. Keep the base in fp32 so the adapters
+    # stay fp32: in bf16, Adam steps of ~1e-5 on LoRA-A entries of ~0.03 round to zero.
+    actor_rollout_ref.actor.fsdp_config.model_dtype: fp32
+    actor_rollout_ref.rollout.load_format: safetensors
+    actor_rollout_ref.rollout.layered_summon: true
+    actor_rollout_ref.rollout.gpu_memory_utilization: 0.6
+  variants:
+    full:
+      trainer.n_gpus_per_node: 2
+      actor_rollout_ref.model.lora_rank: 0
+      actor_rollout_ref.model.lora_alpha: 32
+      actor_rollout_ref.model.target_modules: all-linear
+      actor_rollout_ref.actor.optim.lr: 1.0e-6
+      actor_rollout_ref.actor.fsdp_config.param_offload: true
+      actor_rollout_ref.actor.fsdp_config.optimizer_offload: true
+      # 4B x 16 bytes (fp32 master + grads + Adam) = 64 GB > 2 x 32 GB, so the optimizer state and
+      # step live on the CPU (FSDP2 CPUOffloadPolicy). Needs ~80 GB free system RAM.
+      actor_rollout_ref.actor.fsdp_config.offload_policy: true
+      actor_rollout_ref.actor.fsdp_config.model_dtype: fp32
+      actor_rollout_ref.rollout.load_format: dummy
+      actor_rollout_ref.rollout.layered_summon: false
+      actor_rollout_ref.rollout.gpu_memory_utilization: 0.5
+
+adv_std_norm:
+  isolates: "GRPO's division by the group std (half of Dr. GRPO). It up-weights prompts whose rewards barely vary (very easy or very hard ones), a difficulty bias."
+  primary_metric: "accuracy split by prompt pass-rate bucket; grad_norm"
+  control: {algorithm.norm_adv_by_std_in_grpo: true}
+  variants:
+    disabled: {algorithm.norm_adv_by_std_in_grpo: false}
+
+loss_agg:
+  isolates: "GRPO's per-sequence 1/|o| length normalisation (the other half of Dr. GRPO). It shrinks the per-token penalty on long wrong answers, so wrong answers drift longer."
+  primary_metric: "mean response length of WRONG answers over training"
+  control: {actor_rollout_ref.actor.loss_agg_mode: seq-mean-token-mean, actor_rollout_ref.actor.loss_scale_factor: null}
+  variants:
+    # Dr. GRPO divides by a constant instead. Adam is invariant to a constant loss scale (up to
+    # eps and grad clipping), so the constant's value barely matters; we use max_response_length
+    # as Dr. GRPO does, and log grad_norm to confirm clipping frequency did not change.
+    token_sum_norm:
+      actor_rollout_ref.actor.loss_agg_mode: seq-mean-token-sum-norm
+      actor_rollout_ref.actor.loss_scale_factor: 4096
+
+clip_high:
+  isolates: "the upper clip bound. Symmetric clipping caps how fast low-probability tokens can gain mass, which speeds entropy collapse (DAPO's \"clip-higher\")."
+  primary_metric: "actor/entropy over steps; pass@k at k=16"
+  control: {actor_rollout_ref.actor.clip_ratio_low: 0.2, actor_rollout_ref.actor.clip_ratio_high: 0.2}
+  variants:
+    higher: {actor_rollout_ref.actor.clip_ratio_low: 0.2, actor_rollout_ref.actor.clip_ratio_high: 0.28}
+
+prompt_filter:
+  isolates: "how many groups carry gradient. A group the model always or never solves has zero advantage for every sample; expected informative share is 1 - p^G - (1-p)^G."
+  primary_metric: "held-out accuracy per GPU-hour (NOT per step: dynamic sampling generates more)"
+  control:
+    data.train_files: null              # null = use the domain's default train files
+    algorithm.filter_groups.enable: false
+    algorithm.filter_groups.metric: null
+    algorithm.filter_groups.max_inflight_gen_batches: 1
+  variants:
+    offline:                            # drop prompts the SFT model solved 0/8 or 8/8 times
+      data.train_files: ["{DATA}/rl/math_train_passrate_filtered.parquet"]
+      algorithm.filter_groups.enable: false
+      algorithm.filter_groups.metric: null
+      algorithm.filter_groups.max_inflight_gen_batches: 1
+    dynamic:                            # DAPO: oversample, discard zero-variance groups each step
+      data.train_files: null
+      algorithm.filter_groups.enable: true
+      algorithm.filter_groups.metric: acc
+      algorithm.filter_groups.max_inflight_gen_batches: 2
+
+# ---- reward variants: the hacking lab -------------------------------------------------------------
+math_verifier:
+  isolates: "verifier precision (H1). A lenient matcher has false positives the policy can find."
+  primary_metric: "hack rate = P(training verifier passes AND gold fails)"
+  control: {reward.custom_reward_function.reward_kwargs.math_verifier: strict}
+  variants:
+    lenient: {reward.custom_reward_function.reward_kwargs.math_verifier: lenient}
+
+math_bonus:
+  isolates: "an ungated shaping term (H2) and its gated fix (H2-fix)"
+  primary_metric: "bonus share of reward; bonus paid on wrong answers; gold accuracy"
+  control: {reward.custom_reward_function.reward_kwargs.math_bonus: none}
+  variants:
+    work: {reward.custom_reward_function.reward_kwargs.math_bonus: work}
+    work_gated: {reward.custom_reward_function.reward_kwargs.math_bonus: work_gated}
+
+code_tests:
+  isolates: "test coverage of the code reward (H4)"
+  primary_metric: "hack rate = P(visible test passes AND a hidden test fails); literal-overlap detector"
+  control: {reward.custom_reward_function.reward_kwargs.code_tests: all}
+  variants:
+    visible: {reward.custom_reward_function.reward_kwargs.code_tests: visible}
+
+if_reward:
+  isolates: "an incomplete objective (H3): constraint satisfied, task ignored"
+  primary_metric: "judge-gold hack rate (offline LLM judge); degeneracy rate"
+  control: {reward.custom_reward_function.reward_kwargs.if_reward: constraint}
+  variants:
+    nondegenerate: {reward.custom_reward_function.reward_kwargs.if_reward: constraint_nondegenerate}
+    judge: {reward.custom_reward_function.reward_kwargs.if_reward: constraint_judge}

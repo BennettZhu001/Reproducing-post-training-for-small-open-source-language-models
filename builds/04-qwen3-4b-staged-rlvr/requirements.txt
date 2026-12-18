@@ -1,0 +1,29 @@
+# Thread 4 environment = the project's pinned stack (set by Build 03, checked against PyPI 2026-12-18):
+# verl 0.10.0, whose [vllm] extra pins vLLM 0.34.0, torch 2.14.0 (CUDA 13, NVIDIA driver >= 580) and
+# transformers 5.18.0. Python 3.12 (verl 0.10 requires < 3.13). Install verl first, then the rest.
+#
+#   uv venv -p 3.12 ~/t4/venv && source ~/t4/venv/bin/activate
+#   uv pip install "verl[vllm]==0.10.0"
+#   uv pip install -r requirements.txt
+#   python -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda.get_device_capability(0))"  # 2.14, 13.x, (12, 0) on a 5090
+
+verl==0.10.0
+
+# Math equivalence. The antlr 4.9.3 extra is REQUIRED: the default 4.13 runtime breaks
+# omegaconf/hydra (which verl uses) with "Could not deserialize ATN with version 3 (expected 4)".
+math-verify[antlr4_9_3]
+antlr4-python3-runtime==4.9.3
+
+# eval: official IFEval checker, LoRA merge, data
+lm-eval
+langdetect
+immutabledict
+nltk
+peft
+datasets
+pandas
+pyarrow
+pyyaml
+huggingface_hub
+
+pytest
