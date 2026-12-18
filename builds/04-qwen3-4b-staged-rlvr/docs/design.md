@@ -149,9 +149,10 @@ disjoint from the RL split, and their reference solutions are re-run in the sand
 
 ## 8. Known risks
 
-- **IF checkers** were written from the documented RLVR-IFeval semantics, not diffed against
-  open-instruct. A checker that is stricter or looser than the original changes I0's reward and
-  therefore H3's numbers.
+- **IF checkers** are open-instruct's own (`rewards/if_functions_oi.py`, verbatim, hash-pinned),
+  quirks included: an empty answer passes the case constraints, a bold line counts as a bullet,
+  forbidden words match as substrings. That keeps I0 equal to the standard Tulu 3 IF reward; the
+  quirks are listed in `rewards/if_checkers.py` and are part of what H3 can exploit.
 - **verl internals**: `trainer.rollout_data_dir` dumps do not include the reward's extra keys, so
   the hacking lab re-scores rollouts offline with the run's own reward settings (from
   `launch.json`). Deterministic verifiers make this exact; the LLM judge is not deterministic.

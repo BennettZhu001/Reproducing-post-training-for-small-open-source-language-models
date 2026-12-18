@@ -146,13 +146,14 @@ def test_sandbox_survives_syntax_errors_and_missing_code():
         ("validate_title", {}, "<<A Title>>\nbody", True),
         ("validate_end", {"end_phrase": "Is there anything else I can help with?"}, "Hi. Is there anything else I can help with?", True),
         ("verify_postscript", {"postscript_marker": "P.S."}, "Body.\nP.S. remember", True),
-        ("validate_json_format", {}, '```json\n{"a": 1}\n```', True),
+        ("validate_json_format", {}, '{"a": 1}', True),
         ("validate_two_responses", {}, "first\n******\nsecond", True),
         ("validate_highlighted_sections", {"N": 2}, "*one* and *two*", True),
         ("validate_sections", {"N": 2, "section_splitter": "SECTION"}, "SECTION 1\nA\nSECTION 2\nB", True),
         ("verify_paragraph_count", {"N": 2}, "para one\n* * *\npara two", True),
-        ("validate_paragraphs", {"N": 2, "first_word": "second", "i": 2}, "First para.\n\nSecond para.", True),
-        ("validate_forbidden_words", {"forbidden_words": ["bad"]}, "this is badge only", True),
+        ("validate_paragraphs", {"N": 2, "first_word": "Second", "i": 2}, "First para.\n\nSecond para.", True),
+        ("validate_paragraphs", {"N": 2, "first_word": "Second", "i": 2}, "First para.\n\nThird para.", False),
+        ("validate_forbidden_words", {"forbidden_words": ["bad"]}, "this is fine", True),
         ("validate_placeholders", {"N": 2}, "Dear [name], at [address]", True),
         ("validate_frequency_capital_words", {"N": 2, "quantifier": "at least"}, "USE CAPS here", True),
         ("validate_uppercase", {}, "ALL CAPS", True),
@@ -165,6 +166,35 @@ def test_sandbox_survives_syntax_errors_and_missing_code():
 def test_if_checkers(func, kwargs, text, expected):
     gt = {"func_name": func, **kwargs}
     assert ifc.check_constraint(text, gt) is expected
+
+
+@pytest.mark.parametrize(
+    "func,kwargs,text,expected",
+    [
+        # quirks of the standard (open-instruct) checks, kept on purpose: see rewards/if_checkers.py
+        ("validate_lowercase", {}, "", True),  # empty answer passes
+        ("validate_uppercase", {}, "   ", True),  # whitespace strips to empty: passes
+        ("verify_bullet_points", {"N": 2}, "**Bold heading**\n* only bullet", True),  # bold line counts
+        ("validate_highlighted_sections", {"N": 2}, "**bold** text", True),  # "**" counts as a highlight
+        ("validate_forbidden_words", {"forbidden_words": ["bad"]}, "this is badge only", False),  # substring
+        ("validate_json_format", {}, '```json\n{"a": 1}\n```', False),  # fenced JSON fails
+        ("validate_paragraphs", {"N": 2, "first_word": "Second", "i": 2}, "A.\n\nSecondly, B.", True),  # prefix
+        ("validate_choice", {"options": ["yes", "no"]}, "I cannot say no or yes", True),  # anywhere
+        ("verify_letter_frequency", {"letter": "ab", "N": 1}, "ab", False),  # exception scores 0
+    ],
+)
+def test_if_standard_checker_quirks(func, kwargs, text, expected):
+    assert ifc.check_constraint(text, {"func_name": func, **kwargs}) is expected
+
+
+def test_if_checkers_are_open_instruct_verbatim():
+    import hashlib
+    import os
+
+    src = open(os.path.join(os.path.dirname(ifc.__file__), "if_functions_oi.py")).read()
+    body = src.split("# " + "-" * 96 + "\n", 1)[1]
+    assert hashlib.sha256(body.encode()).hexdigest() == "9a0912f3475ce3b48b82b017bebb6f31bad443a2699e4277d7739bffe1f16f19"
+    assert len(ifc.CHECKS) == 25
 
 
 def test_if_ground_truth_nulls_are_ignored():

@@ -128,7 +128,7 @@ $T4_RUNS/<run>/
 
 ```
 configs/    base.yaml (shared settings), knobs.yaml (every knob: control + variants), runs.yaml (the grid)
-rewards/    compute_score.py (verl entry), math_verifier, code_sandbox, if_checkers, degeneracy, judge
+rewards/    compute_score.py (verl entry), math_verifier, code_sandbox, if_checkers (+ open-instruct's, vendored), degeneracy, judge
 data/       sources (HF ids + loaders), prepare_{eval,rl,sft}, decontaminate, pass_rate
 recipe/     prompts and the ChatML template shared by SFT, RL and eval
 scripts/    launch.py (grid → verl command), prepare_base, sft_warmup, smoke, run_queue, export_ckpt
@@ -141,9 +141,10 @@ tests/      rewards, configs (every run composes against verl 0.10's Hydra schem
 
 ## What is and is not verified
 
-Verified in this PR on CPU (`python -m pytest -q tests/`, 104 tests):
+Verified in this PR on CPU (`python -m pytest -q tests/`, 115 tests):
 
 - every reward variant on hand-written responses, including the four planted exploits and their fixes;
+  the IF reward is open-instruct's own checker code (vendored verbatim, hash-pinned by a test);
   the code sandbox on infinite loops, crashes and hard-coded answers;
 - all 24 runs compose against the Hydra config of verl 0.10.0 (the project's pinned stack) and of 0.9.0, and the one-knob rule holds for every comparison;
 - every analysis script on synthetic data with hand-computed answers (paired SE, seed floor,
@@ -153,8 +154,7 @@ Not verified yet, and how to check each one:
 
 | assumption | check |
 |---|---|
-| Hugging Face dataset ids and column names (the sandbox this was written in could not reach huggingface.co) | `python data/sources.py --check` |
-| The 25 IF checkers match open-instruct's RLVR-IFeval semantics (written from its documented behaviour, not diffed) | diff `rewards/if_checkers.py` against `open_instruct/IFEvalG` before trusting H3 numbers |
+| Dataset contents beyond the first rows: all 14 Hugging Face sources load with the expected columns, and real KodCode reference solutions pass their own tests in the sandbox (checked 2026-12-18) | `python data/sources.py --check`, then read `$T4_DATA/rl/decontamination_report.json` after data prep |
 | LoRA + vLLM fit in 32 GB at `gpu_memory_utilization=0.6`; two private Ray instances coexist | `scripts/smoke.sh` prints peak memory per GPU |
 | Step times (~3 min math, from a FLOP estimate in `analysis/budget.py`); could be ~2× slower if responses run long | `scripts/smoke.sh`, then `analysis/budget.py --measured` |
 | ~80 GB free system RAM for full fine-tuning with CPU-offloaded Adam (SFT warm-up, R0) | `free -g`; otherwise `LORA_RANK=64` for SFT and drop R0 |
