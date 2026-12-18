@@ -1,0 +1,5 @@
+model,hf_repo,average,alpacaeval2_lc,bbh,drop,gsm8k,ifeval,math,mmlu,safety,popqa,truthfulqa
+OLMo 2 1B SFT,allenai/OLMo-2-0425-1B-SFT,36.9,2.4,32.8,33.8,52.1,50.5,13.2,36.4,93.2,12.7,42.1
+OLMo 2 1B DPO,allenai/OLMo-2-0425-1B-DPO,40.6,9.5,33.0,34.5,59.0,67.1,14.1,39.9,89.9,12.3,46.4
+OLMo 2 1B Instruct,allenai/OLMo-2-0425-1B-Instruct,42.7,9.1,35.0,34.6,68.3,70.1,20.7,40.0,87.6,12.9,48.7
+tolerance,harness calibration (E0): same model and questions so only software differs,,,1.5,1.5,1.5,2.0,1.0,1.5,,1.5,1.5

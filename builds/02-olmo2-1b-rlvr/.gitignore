@@ -1,0 +1,8 @@
+# Large or machine-specific outputs; keep only configs, scripts and small result tables in git.
+third_party/
+runs/
+eval_out/
+__pycache__/
+.pytest_cache/
+*.png
+!reports/*.png

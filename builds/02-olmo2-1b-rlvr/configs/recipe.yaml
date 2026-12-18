@@ -1,0 +1,64 @@
+# Ai2's OLMo-2-0425-1B RLVR recipe, shared by both RL stages.
+#
+# Source: open-instruct docs/olmo2.md, section "RLVR / 1B", the "modern reproduction
+# with commit 65fc1b99" commands. Every value below is copied from that command unless
+# the comment says otherwise. Resource flags (GPU counts, TP size, ZeRO++ zpg) live in
+# configs/hardware/*.yaml, because they change wall-clock time but not the math.
+#
+# Keys are grpo_fast.py flag names without the leading "--".
+# Booleans: `true` becomes a bare flag for store_true-style args in the launcher's
+# FLAG_STYLE table, every other value is passed as "--key value".
+
+# ---- Optimisation ---------------------------------------------------------
+learning_rate: 5.0e-7          # official
+lr_scheduler_type: constant    # official; constant LR makes a truncated run identical
+                               # to the first N steps of the full run
+seed: 1                        # official
+num_epochs: 1                  # official (passes over each rollout batch)
+num_mini_batches: 2            # official: 768 rollouts -> 2 optimizer steps of 384
+per_device_train_batch_size: 1 # official (one packed sequence per micro-batch)
+gradient_checkpointing: true   # official
+
+# ---- GRPO objective --------------------------------------------------------
+beta: 0.01                     # official KL coefficient
+kl_estimator: 3                # official ("k3" estimator, exp(-d) - 1 + d)
+apply_verifiable_reward: true  # official
+non_stop_penalty: true         # official: a response truncated at response_length
+non_stop_penalty_value: 0.0    # ... gets reward 0 instead of being verified
+
+# Defaults at 65fc1b99 that the official command relied on implicitly. Pinned here so
+# that a future bump of open-instruct cannot silently change them (HEAD changed four of
+# these: async_steps 1->8, advantage normalisation standard->centered,
+# clip_higher 0.2->0.272, inflight_updates false->true).
+clip_lower: 0.2
+clip_higher: 0.2
+loss_fn: dapo                  # PPO-clip surrogate; "dapo" here only names the clip form
+loss_denominator: token        # token-level mean over the mini-batch
+advantage_normalization_type: standard   # (r - mean) / (std + eps) within each group
+async_steps: 1                 # generation runs one step ahead of training
+inflight_updates: false
+filter_zero_std_samples: true  # 65fc1b99 default; the 2025 legacy run did NOT filter.
+                               # See RECIPE.md section 4 and run e7 (one-knob ablation).
+
+# ---- Rollouts ----------------------------------------------------------------
+num_unique_prompts_rollout: 48     # official
+num_samples_per_prompt_rollout: 16 # official -> 768 rollouts per training step
+temperature: 1.0                   # official
+max_prompt_token_length: 2048      # official
+response_length: 2048              # official
+pack_length: 4096                  # official (must be >= prompt + response)
+stop_strings: "</answer>"          # official (inherited from R1-style scripts; harmless
+                                   # with the tulu template, kept for fidelity)
+
+# ---- Chat format / tokenizer ------------------------------------------------
+chat_template_name: tulu       # official
+add_bos: true                  # official; required for OLMo tokenizers
+
+# ---- In-loop eval (cheap sanity signal; the real eval is OLMES, see scripts/) ---
+local_eval_every: 5            # official
+
+# ---- Not in the official command: local-machine safety ------------------------
+push_to_hub: false             # default is true and would try to upload to HF
+try_launch_beaker_eval_jobs_on_weka: false
+try_auto_save_to_beaker: false
+with_tracking: true            # W&B; the launcher sets WANDB_MODE=offline if no key

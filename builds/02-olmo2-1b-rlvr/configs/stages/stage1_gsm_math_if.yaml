@@ -1,0 +1,27 @@
+# RL stage 1 ("RLVR1"): OLMo-2-0425-1B-DPO  ->  OLMo-2-0425-1B-RLVR1
+# Data: allenai/RLVR-GSM-MATH-IF-Mixed-Constraints (29,946 prompts:
+#   GSM8K 7,473 | MATH 7,500 | IFEval-style constraint prompts 14,973).
+# GSM8K and MATH prompts already contain few-shot exemplars (8-shot GSM8K,
+# 4-shot Minerva MATH), the same formats OLMES uses at eval time.
+# Official run: 2,000,000 episodes = 2,604 steps x 768 rollouts (~4.2 passes over the
+# prompts), 16 H100s, ~43 h. Checkpoints published every 200 steps (step_200..step_2600).
+
+model_name_or_path: allenai/OLMo-2-0425-1B-DPO
+model_revision: main
+tokenizer_name_or_path: allenai/OLMo-2-0425-1B-DPO
+tokenizer_revision: main
+
+dataset_mixer_list: [allenai/RLVR-GSM-MATH-IF-Mixed-Constraints, "1.0"]
+dataset_mixer_list_splits: [train]
+dataset_mixer_eval_list: [allenai/RLVR-GSM-MATH-IF-Mixed-Constraints, "16"]
+dataset_mixer_eval_list_splits: [train]
+
+# IF prompts were built for the older IFEval verifier; the new one scores differently.
+remap_verifier: ifeval=ifeval_old
+
+# Official reference checkpoints for this stage (HF repo + revisions step_200..step_2600).
+_reference:
+  repo: allenai/OLMo-2-0425-1B-RLVR1
+  init_repo: allenai/OLMo-2-0425-1B-DPO
+  official_total_steps: 2604
+  official_save_every: 200

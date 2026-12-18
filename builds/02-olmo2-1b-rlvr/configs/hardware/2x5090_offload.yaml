@@ -1,0 +1,25 @@
+# Fallback profile: only the two 5090s are available to the training job
+# (e.g. the 4090 lives in another machine and serves evals).
+#   GPU roles: 1 x 5090 = learner with Adam state offloaded to CPU RAM, 1 x 5090 = vLLM.
+#
+# The optimizer state (~18 GB fp32 master + Adam m, v) moves to pinned CPU memory, which
+# leaves ~9 GB of weights/grads + 3 GB reference policy + activations on the learner.
+# Costs: ~24 GB of host RAM and a CPU Adam step (a few seconds per optimizer step,
+# small next to a ~2 min training step).
+#
+# CAVEAT: DeepSpeed refuses ZeRO-Offload with a plain torch AdamW unless
+# "zero_force_ds_cpu_optimizer": false is set. setup/install.sh applies that one-line
+# patch to the pinned open-instruct checkout when you pass --allow-offload. This
+# profile is therefore less battle-tested than the 3-GPU one; run e2 smoke first.
+num_learners_per_node: [1]
+vllm_num_engines: 1
+vllm_tensor_parallel_size: 1
+vllm_gpu_memory_utilization: 0.9
+deepspeed_stage: 2
+deepspeed_zpg: 1
+deepspeed_offload_optimizer: true
+
+_env:
+  CUDA_DEVICE_ORDER: PCI_BUS_ID
+  CUDA_VISIBLE_DEVICES: "0,1"
+_gpus_required: 2

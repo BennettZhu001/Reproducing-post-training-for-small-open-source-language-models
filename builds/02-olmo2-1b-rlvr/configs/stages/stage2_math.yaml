@@ -1,0 +1,23 @@
+# RL stage 2 ("RLVR2"): OLMo-2-0425-1B-RLVR1  ->  OLMo-2-0425-1B-Instruct
+# Data: allenai/RLVR-MATH (7,500 MATH train prompts with 4-shot Minerva exemplars).
+# Official run: 2,000,000 episodes = 2,604 steps (~16.7 passes over the prompts).
+# Checkpoints published every 200 steps on allenai/OLMo-2-0425-1B-Instruct.
+#
+# model_name_or_path defaults to Ai2's RLVR1 so that this stage can be reproduced in
+# isolation (run e4). Run e5 overrides it with our own stage-1 output.
+
+model_name_or_path: allenai/OLMo-2-0425-1B-RLVR1
+model_revision: main
+tokenizer_name_or_path: allenai/OLMo-2-0425-1B-RLVR1
+tokenizer_revision: main
+
+dataset_mixer_list: [allenai/RLVR-MATH, "1.0"]
+dataset_mixer_list_splits: [train]
+dataset_mixer_eval_list: [allenai/RLVR-MATH, "16"]
+dataset_mixer_eval_list_splits: [train]
+
+_reference:
+  repo: allenai/OLMo-2-0425-1B-Instruct
+  init_repo: allenai/OLMo-2-0425-1B-RLVR1
+  official_total_steps: 2604
+  official_save_every: 200

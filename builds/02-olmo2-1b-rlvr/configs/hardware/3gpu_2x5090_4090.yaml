@@ -1,0 +1,26 @@
+# Recommended profile: all three GPUs in one machine.
+#   GPU roles: 2 x RTX 5090 = DeepSpeed ZeRO-2 learners, RTX 4090 48 GB = vLLM engine.
+#
+# Why this split (see RECIPE.md section 5 for the arithmetic):
+# * One learner needs ~18 B/param (bf16 weights, fp32 grad accumulation, fp32 master,
+#   Adam m and v) x 1.485 B params = ~27 GB, plus a 3 GB frozen reference policy,
+#   before activations. That does not fit a 32 GB 5090. ZeRO-2 over two 5090s shards
+#   grads + optimizer state and brings it to ~18 GB per card.
+# * The 4090's 48 GB holds a large KV cache, so vLLM can keep most of the 768 rollouts
+#   of a step in flight at once.
+#
+# Ray creates the learner placement group first, so learners take the lowest visible
+# GPU indices. List the two 5090s first in CUDA_VISIBLE_DEVICES and check with
+# nvidia-smi after launch that the two ~20 GB processes are on the 5090s.
+num_learners_per_node: [2]
+vllm_num_engines: 1
+vllm_tensor_parallel_size: 1
+vllm_gpu_memory_utilization: 0.9
+deepspeed_stage: 2
+deepspeed_zpg: 1        # ZeRO++ hierarchical partitioning only matters across nodes
+
+_env:
+  CUDA_DEVICE_ORDER: PCI_BUS_ID
+  # Fill in from `nvidia-smi -L`: the two 5090 indices first, then the 4090.
+  CUDA_VISIBLE_DEVICES: "0,1,2"
+_gpus_required: 3
