@@ -115,7 +115,7 @@ def make_generation_config(cfg: Config, eos: list[int], pad: int, greedy: bool):
 
     transformers fills any knob we leave as None from the model's own
     generation_config.json, and Qwen2.5-Instruct ships temperature=0.7,
-    top_p=0.8, top_k=20, repetition_penalty=1.05. Silently sampling from that
+    top_p=0.8, top_k=20, repetition_penalty=1.1. Silently sampling from that
     distorted distribution while computing log-probs of the plain softmax
     would make every "on-policy" update slightly off-policy.
     tests/test_rollout.py checks the sampler's scores equal logits / T.

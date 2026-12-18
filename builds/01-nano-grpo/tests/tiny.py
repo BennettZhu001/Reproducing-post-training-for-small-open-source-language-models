@@ -59,13 +59,13 @@ def save_tiny(path, distorting_generation_config: bool = True):
 
     With distorting_generation_config, the saved generation_config.json mimics
     Qwen2.5-Instruct's (temperature 0.7, top_p 0.8, top_k 20, repetition
-    penalty 1.05), to test that the trainer overrides those defaults.
+    penalty 1.1), to test that the trainer overrides those defaults.
     """
     tok = make_tokenizer()
     model = make_model(len(tok))
     if distorting_generation_config:
         gc = model.generation_config
-        gc.do_sample, gc.temperature, gc.top_p, gc.top_k, gc.repetition_penalty = True, 0.7, 0.8, 20, 1.05
+        gc.do_sample, gc.temperature, gc.top_p, gc.top_k, gc.repetition_penalty = True, 0.7, 0.8, 20, 1.1
         gc.eos_token_id = [tok.convert_tokens_to_ids("<|im_end|>"), tok.convert_tokens_to_ids("<|endoftext|>")]
     model.save_pretrained(path)
     tok.save_pretrained(path)

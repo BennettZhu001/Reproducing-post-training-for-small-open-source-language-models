@@ -80,12 +80,14 @@ def main() -> None:
             if not pts:
                 continue
             xs, ys = zip(*pts)
+            few = len(xs) < 3  # a line needs two points; show short runs as dots
             ax.plot(xs, ys, color=color, linewidth=0.8, alpha=0.3)
-            ax.plot(xs, smooth(list(ys), args.smooth), color=color, linewidth=1.5, label=label)
+            ax.plot(xs, smooth(list(ys), args.smooth), color=color, linewidth=1.5, label=label,
+                    marker="o" if few else None, markersize=5)
         ax.set_xlabel("step")
     if len(args.runs) > 1:
         handles, labels = axes.flat[0].get_legend_handles_labels()
-        fig.legend(handles, labels, loc="upper right", frameon=False, ncol=len(args.runs))
+        fig.legend(handles, labels, loc="outside upper center", frameon=False, ncol=len(args.runs))
     out = args.out or os.path.join(args.runs[0], "curves.png")
     fig.savefig(out, dpi=150)
     print(f"wrote {out}")

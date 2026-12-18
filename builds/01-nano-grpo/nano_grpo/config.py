@@ -19,10 +19,13 @@ class Config:
     enable_thinking: bool = False
 
     # ----- data / prompt -------------------------------------------------------
-    # "xml":   <reasoning>...</reasoning><answer>...</answer>  (the format used by the
-    #          widely copied GRPO GSM8K demo, so our curves are comparable to it)
-    # "boxed": "Please reason step by step ... \boxed{}" (Qwen's own math prompt)
-    prompt_style: str = "xml"
+    # "boxed": "Please reason step by step ... \boxed{}" (Qwen's own math prompt).
+    #          Qwen2.5-0.5B-Instruct already answers in this format most of the time.
+    # "xml":   <reasoning>...</reasoning><answer>...</answer>, the prompt of the widely
+    #          copied GRPO GSM8K demo. Qwen2.5-0.5B-Instruct never produced the tags
+    #          in our check (0 of 64 samples at T=1), so every group has zero reward
+    #          variance and GRPO gets no gradient. Kept as a lesson; see docs/04.
+    prompt_style: str = "boxed"
     max_prompt_tokens: int = 256  # prompts longer than this are dropped
 
     # ----- rollout (generation) ------------------------------------------------

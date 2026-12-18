@@ -25,7 +25,7 @@ def test_sampler_matches_policy(tmp_path):
     """The distribution .generate() samples from must be softmax(logits / T), nothing else.
 
     The tiny model ships a Qwen-like generation_config.json (top_k=20, top_p=0.8,
-    repetition_penalty=1.05, temperature=0.7). If make_generation_config left any
+    repetition_penalty=1.1, temperature=0.7). If make_generation_config left any
     of those in effect, the processed scores would differ from the raw logits.
     """
     from transformers import AutoModelForCausalLM

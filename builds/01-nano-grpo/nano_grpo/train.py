@@ -51,11 +51,15 @@ def load_policy(cfg: Config, device: torch.device):
 
     model = AutoModelForCausalLM.from_pretrained(cfg.model_name, dtype=torch.float32).to(device)
     if cfg.gradient_checkpointing:
-        # keep only each layer's input during the forward pass; recompute the
-        # rest during backward (~30% more compute, far less activation memory)
-        model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+        enable_checkpointing(model)
     model.train()
     return model
+
+
+def enable_checkpointing(model) -> None:
+    """Keep only each layer's input during the forward pass and recompute the
+    rest during backward: ~1/3 more compute, far less activation memory."""
+    model.activation_checkpointing_enable({"use_reentrant": False})  # gradient_checkpointing_enable before transformers v5
 
 
 def load_reference(cfg: Config, device: torch.device):
@@ -142,14 +146,14 @@ def grpo_update(policy, optimizer, batch: RolloutBatch, advantages: torch.Tensor
     sampler_logp = batch.sampler_logprobs.to(device) if batch.sampler_logprobs is not None else None
 
     sums: dict[str, float] = {}
-    n_tokens, ratio_max = 0.0, 0.0
+    n_tokens, n_tokens_first_pass, ratio_max = 0.0, 0.0, 0.0
 
     def acc(key, value):
         sums[key] = sums.get(key, 0.0) + float(value)
 
     grad_norms = []
     mb_size = N // cfg.minibatches
-    for _ in range(cfg.ppo_epochs):
+    for epoch in range(cfg.ppo_epochs):
         perm = torch.randperm(N) if not on_policy else torch.arange(N)
         for m in range(cfg.minibatches):
             mb = perm[m * mb_size : (m + 1) * mb_size]
@@ -175,14 +179,16 @@ def grpo_update(policy, optimizer, batch: RolloutBatch, advantages: torch.Tensor
                 # ---- stats (token-weighted means) ----
                 ntok = mask.sum().item()
                 n_tokens += ntok
+                n_tokens_first_pass += ntok if epoch == 0 else 0.0
                 acc("loss", loss.item())
                 acc("entropy", (ent * mask).sum().item())
                 acc("clipfrac", (st["clipped"] * mask).sum().item())
                 ratio_max = max(ratio_max, (st["ratio"] * mask).max().item())
                 if "kl" in st:
                     acc("kl", (st["kl"] * mask).sum().item())
-                if sampler_logp is not None:
-                    diff = (sampler_logp[d_idx, :c] - logp.detach()) * mask
+                if sampler_logp is not None and epoch == 0:
+                    # sampler (vLLM) vs trainer, both for the SAME weights pi_old: pure numerics, no policy drift
+                    diff = (sampler_logp[d_idx, :c] - old) * mask
                     acc("mismatch_kl", diff.sum().item())
                     acc("mismatch_abs", diff.abs().sum().item())
 
@@ -198,9 +204,11 @@ def grpo_update(policy, optimizer, batch: RolloutBatch, advantages: torch.Tensor
         "ratio_max": ratio_max,
         "grad_norm": sum(grad_norms) / len(grad_norms),
     }
-    for k in ("kl", "mismatch_kl", "mismatch_abs"):
+    if "kl" in sums:
+        stats["kl"] = sums["kl"] / n_tokens
+    for k in ("mismatch_kl", "mismatch_abs"):
         if k in sums:
-            stats[k] = sums[k] / n_tokens
+            stats[k] = sums[k] / n_tokens_first_pass
     return stats
 
 

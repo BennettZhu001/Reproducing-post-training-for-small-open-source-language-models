@@ -6,7 +6,7 @@ import torch
 from nano_grpo.config import Config
 from nano_grpo.grpo import completion_logprobs, group_advantages, grpo_token_loss, kl_k3, sequence_weights
 from nano_grpo.rollout import RolloutBatch
-from nano_grpo.train import grpo_update
+from nano_grpo.train import enable_checkpointing, grpo_update
 from tiny import make_model, make_tokenizer
 
 
@@ -87,6 +87,22 @@ def test_microbatching_is_exact(loss_agg):
             assert torch.allclose(g_full, g_micro, rtol=1e-4, atol=1e-6)
 
 
+def test_checkpointing_does_not_change_gradients():
+    """Activation checkpointing trades compute for memory; the gradient must be identical."""
+    tok = make_tokenizer()
+    batch, adv = random_batch(tok), torch.randn(6)
+    grads = []
+    for ckpt in (False, True):
+        model = make_model(len(tok)).train()
+        if ckpt:
+            enable_checkpointing(model)
+        opt = GradCapture(model.parameters())
+        grpo_update(model, opt, batch, adv, cfg_for(micro_batch_size=3))
+        grads.append(opt.grads[0])
+    for g0, g1 in zip(*grads):
+        assert torch.allclose(g0, g1, rtol=1e-5, atol=1e-7)
+
+
 def test_padding_does_not_change_logprobs():
     """log pi of a completion must not depend on how much padding its batch-mates forced on it."""
     tok = make_tokenizer()
@@ -164,3 +180,21 @@ def test_k3_value_is_unbiased_but_gradient_is_reverse_kl():
     assert torch.allclose(g_k3, g_rev, atol=1e-6)
     assert not torch.allclose(g_k3, g_fwd, atol=1e-3)
     assert torch.allclose(g_k1, torch.zeros(5), atol=1e-6)
+
+
+def test_sampler_mismatch_metric():
+    """If the sampler (vLLM) reports log-probs 0.01 higher than the trainer, mismatch_kl must read 0.01."""
+    tok = make_tokenizer()
+    model = make_model(len(tok))
+    b = random_batch(tok)
+    with torch.no_grad():
+        train_lp = full_logprobs(model, b)
+    lens = b.lengths().tolist()
+    sampler = [(train_lp[i, :n] + 0.01).tolist() for i, n in enumerate(lens)]
+    prompts = [b.prompt_ids[i][b.prompt_mask[i].bool()].tolist() for i in range(b.size)]
+    comps = [b.completion_ids[i, :n].tolist() for i, n in enumerate(lens)]
+    b2 = RolloutBatch.from_lists(prompts, comps, [False] * b.size, tok, sampler_logprobs=sampler)
+    for kw in ({}, {"ppo_epochs": 2, "minibatches": 2}):
+        stats = grpo_update(model, GradCapture(model.parameters()), b2, torch.randn(6), cfg_for(micro_batch_size=4, **kw))
+        assert stats["mismatch_kl"] == pytest.approx(0.01, abs=1e-4)
+        assert stats["mismatch_abs"] == pytest.approx(0.01, abs=1e-4)
