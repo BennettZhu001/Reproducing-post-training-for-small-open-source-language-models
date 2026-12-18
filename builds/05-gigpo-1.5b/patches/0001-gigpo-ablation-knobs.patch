@@ -1,0 +1,150 @@
+diff --git a/gigpo/core_gigpo.py b/gigpo/core_gigpo.py
+index 116dab9..38e3468 100644
+--- a/gigpo/core_gigpo.py
++++ b/gigpo/core_gigpo.py
+@@ -146,9 +146,23 @@ def compute_gigpo_outcome_advantage(token_level_rewards: torch.Tensor,
+                                    mode: str = "mean_norm",
+                                    enable_similarity: bool = False,
+                                    similarity_thresh: float = 0.95,
++                                   episode_advantage_w: float = 1.0,
++                                   compute_mean_std_cross_steps: bool = True,
++                                   fp64_group_stats: bool = False,
+                                    ):
+     """
+     Compute the advantages for GiGPO (https://arxiv.org/abs/2505.10978).
++
++    Ablation knobs (added by builds/05-gigpo-1.5b/patches; defaults reproduce upstream exactly):
++        episode_advantage_w: weight on the episode-level advantage A^E. 0.0 gives the paper's
++            "w/o episode-level advantage" ablation.
++        compute_mean_std_cross_steps: if True (upstream default) the episode baseline is the mean
++            over all step-samples of the group (step-weighted); if False it is the mean over
++            trajectories (paper Eq. 3 read literally).
++        fp64_group_stats: if True, group means/stds are computed in float64. With float32 (upstream),
++            a step group whose members all have the same non-representable return (e.g. 10*0.95**5)
++            gets a spurious advantage of up to ~0.3 under mean_std_norm, because
++            (v - mean) / (std + 1e-6) divides float32 rounding noise (~5e-7) by ~1.6e-6.
+     """
+     if mode == "mean_std_norm":
+         remove_std = False
+@@ -158,16 +172,19 @@ def compute_gigpo_outcome_advantage(token_level_rewards: torch.Tensor,
+         raise ValueError(f"Unknown mode: {mode}")
+     
+     # Compute episode relative advantages (Eq. 3 in the paper).
+-    episode_advantages = episode_norm_reward(token_level_rewards, response_mask, index, traj_index, epsilon, remove_std)
++    episode_advantages = episode_norm_reward(token_level_rewards, response_mask, index, traj_index, epsilon, remove_std,
++                                             compute_mean_std_cross_steps=compute_mean_std_cross_steps,
++                                             fp64=fp64_group_stats)
+     
+     # Anchor state grouping (Eq. 6 in the paper).
+     step_group_uids = build_step_group(anchor_obs, index, enable_similarity, similarity_thresh)
+ 
+     # Compute step relative advantages (Eq. 7 in the paper).
+-    step_advantages = step_norm_reward(step_rewards, response_mask, step_group_uids, epsilon, remove_std)
++    step_advantages = step_norm_reward(step_rewards, response_mask, step_group_uids, epsilon, remove_std,
++                                       fp64=fp64_group_stats)
+ 
+     # Compute joint advantages (Eq. 8 in the paper).
+-    scores = episode_advantages + step_advantage_w * step_advantages
++    scores = episode_advantage_w * episode_advantages + step_advantage_w * step_advantages
+     return scores, scores
+ 
+ 
+@@ -178,6 +195,7 @@ def episode_norm_reward(token_level_rewards: torch.Tensor,
+                         epsilon: float = 1e-6,
+                         remove_std: bool = True,
+                         compute_mean_std_cross_steps: bool = True,
++                        fp64: bool = False,
+                         ):
+     """
+     Compute episode-level advantage using mean-std normalization for GiGPO.
+@@ -207,6 +225,9 @@ def episode_norm_reward(token_level_rewards: torch.Tensor,
+     """
+     response_length = token_level_rewards.shape[-1]
+     scores = token_level_rewards.sum(dim=-1)
++    out_dtype = scores.dtype
++    if fp64:
++        scores = scores.double()
+ 
+     id2score = defaultdict(list)
+     id2mean = {}
+@@ -237,7 +258,7 @@ def episode_norm_reward(token_level_rewards: torch.Tensor,
+                 scores[i] = (scores[i] - id2mean[index[i]]) / (id2std[index[i]] + epsilon)
+         episode_advantages = scores.unsqueeze(-1).tile([1, response_length]) * response_mask
+ 
+-    return episode_advantages
++    return episode_advantages.to(out_dtype)
+ 
+ 
+ def build_step_group(anchor_obs: np.array, index: np.array, enable_similarity: bool = False, similarity_thresh: float = 0.95, summarize: bool = False):
+@@ -336,6 +357,7 @@ def step_norm_reward(step_rewards: torch.Tensor,
+                       index: np.array,
+                       epsilon: float = 1e-6,
+                       remove_std: bool = True,
++                      fp64: bool = False,
+                       ):
+     """
+     Compute step-level advantage using mean-std normalization for GiGPO.
+@@ -353,6 +375,9 @@ def step_norm_reward(step_rewards: torch.Tensor,
+     """
+     response_length = response_mask.shape[-1]
+     scores = step_rewards.clone()
++    out_dtype = scores.dtype
++    if fp64:
++        scores = scores.double()
+ 
+     id2score = defaultdict(list)
+     id2mean = {}
+@@ -381,5 +406,5 @@ def step_norm_reward(step_rewards: torch.Tensor,
+                 scores[i] = (scores[i] - id2mean[index[i]]) / (id2std[index[i]] + epsilon)
+         step_advantages = scores.unsqueeze(-1).tile([1, response_length]) * response_mask
+     
+-    return step_advantages
++    return step_advantages.to(out_dtype)
+ 
+diff --git a/verl/trainer/config/ppo_trainer.yaml b/verl/trainer/config/ppo_trainer.yaml
+index d0f68ba..3b89238 100644
+--- a/verl/trainer/config/ppo_trainer.yaml
++++ b/verl/trainer/config/ppo_trainer.yaml
+@@ -252,6 +252,9 @@ algorithm:
+     mode: "mean_norm" # "mean_norm" or "mean_std_norm"
+     enable_similarity: False # whether to use similarity-based anchor state grouping in GiGPO (supported for text-only tasks)
+     similarity_thresh: 0.95 # similarity threshold for GiGPO (0.0, 1.0)
++    episode_advantage_w: 1.0 # [05-gigpo-1.5b patch] weight on episode-level advantage; 0.0 = 'w/o episode-level' ablation
++    compute_mean_std_cross_steps: True # [05-gigpo-1.5b patch] True = upstream step-weighted episode baseline; False = per-trajectory baseline
++    fp64_group_stats: False # [05-gigpo-1.5b patch] True = float64 group mean/std (removes float32 tie noise under mean_std_norm)
+   filter_groups: # DAPO from https://arxiv.org/abs/2503.14476
+     enable: False
+     max_num_gen_batches: 10
+diff --git a/verl/trainer/ppo/ray_trainer.py b/verl/trainer/ppo/ray_trainer.py
+index d85e23a..186048b 100644
+--- a/verl/trainer/ppo/ray_trainer.py
++++ b/verl/trainer/ppo/ray_trainer.py
+@@ -241,7 +241,7 @@ def compute_response_mask(data: DataProto):
+     return attention_mask[:, -response_length:]
+ 
+ 
+-def compute_advantage(data: DataProto, adv_estimator, gamma=1.0, lam=1.0, num_repeat=1, multi_turn=False, norm_adv_by_std_in_grpo=True, step_advantage_w=1.0, gigpo_mode="mean_std_norm", gigpo_enable_similarity=False, gigpo_similarity_thresh=0.95, **kwargs):
++def compute_advantage(data: DataProto, adv_estimator, gamma=1.0, lam=1.0, num_repeat=1, multi_turn=False, norm_adv_by_std_in_grpo=True, step_advantage_w=1.0, gigpo_mode="mean_std_norm", gigpo_enable_similarity=False, gigpo_similarity_thresh=0.95, gigpo_episode_advantage_w=1.0, gigpo_cross_steps=True, gigpo_fp64_group_stats=False, **kwargs):
+     """Compute advantage estimates for policy optimization.
+ 
+     This function computes advantage estimates using various estimators like GAE, GRPO, REINFORCE++, etc.
+@@ -354,6 +354,9 @@ def compute_advantage(data: DataProto, adv_estimator, gamma=1.0, lam=1.0, num_re
+             mode=gigpo_mode,
+             enable_similarity=gigpo_enable_similarity,
+             similarity_thresh=gigpo_similarity_thresh,
++            episode_advantage_w=gigpo_episode_advantage_w,
++            compute_mean_std_cross_steps=gigpo_cross_steps,
++            fp64_group_stats=gigpo_fp64_group_stats,
+             )
+         data.batch['advantages'] = advantages
+         data.batch['returns'] = returns
+@@ -1233,6 +1236,9 @@ class RayPPOTrainer:
+                             gigpo_mode=self.config.algorithm.gigpo.mode,
+                             gigpo_enable_similarity= self.config.algorithm.gigpo.enable_similarity,
+                             gigpo_similarity_thresh=self.config.algorithm.gigpo.similarity_thresh,
++                            gigpo_episode_advantage_w=self.config.algorithm.gigpo.get("episode_advantage_w", 1.0),
++                            gigpo_cross_steps=self.config.algorithm.gigpo.get("compute_mean_std_cross_steps", True),
++                            gigpo_fp64_group_stats=self.config.algorithm.gigpo.get("fp64_group_stats", False),
+                         )
+ 
+                     # update critic

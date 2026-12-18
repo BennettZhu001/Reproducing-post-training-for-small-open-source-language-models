@@ -1,0 +1,74 @@
+{
+  "_source": "Feng, Xue, Liu, An. Group-in-Group Policy Optimization for LLM Agent Training. NeurIPS 2025. arXiv:2505.10978v3. Table 1 (ALFWorld, WebShop; mean +- std over 3 seeds), Table 2 (search QA), Table 5 (omega sweep, WebShop, 1.5B). Numbers are percentages.",
+  "_alfworld_metric_keys": {
+    "All": "val/success_rate",
+    "Pick": "val/pick_and_place_success_rate",
+    "Look": "val/look_at_obj_in_light_success_rate",
+    "Clean": "val/pick_clean_then_place_in_recep_success_rate",
+    "Heat": "val/pick_heat_then_place_in_recep_success_rate",
+    "Cool": "val/pick_cool_then_place_in_recep_success_rate",
+    "Pick2": "val/pick_two_obj_and_place_success_rate"
+  },
+  "_webshop_metric_keys": {
+    "Score": "val/webshop_task_score (not success_rate)",
+    "Succ": "val/success_rate"
+  },
+  "alfworld": {
+    "qwen2.5-1.5b-instruct": {
+      "prompting":     {"Pick": [5.9, null], "Look": [5.5, null], "Clean": [3.3, null], "Heat": [9.7, null], "Cool": [4.2, null], "Pick2": [0.0, null], "All": [4.1, null]},
+      "ReAct":         {"Pick": [17.4, null], "Look": [20.5, null], "Clean": [15.7, null], "Heat": [6.2, null], "Cool": [7.7, null], "Pick2": [2.0, null], "All": [12.8, null]},
+      "Reflexion":     {"Pick": [35.3, null], "Look": [22.2, null], "Clean": [21.7, null], "Heat": [13.6, null], "Cool": [19.4, null], "Pick2": [3.7, null], "All": [21.8, null]},
+      "PPO":           {"Pick": [64.8, 3.5], "Look": [40.5, 6.9], "Clean": [57.1, 4.9], "Heat": [60.6, 6.6], "Cool": [46.4, 4.0], "Pick2": [47.4, 1.9], "All": [54.4, 3.1]},
+      "RLOO":          {"Pick": [88.3, 3.0], "Look": [52.8, 8.6], "Clean": [71.0, 5.9], "Heat": [62.8, 8.7], "Cool": [66.4, 5.5], "Pick2": [56.9, 4.7], "All": [69.7, 2.5]},
+      "GRPO":          {"Pick": [85.3, 1.5], "Look": [53.7, 8.0], "Clean": [84.5, 6.8], "Heat": [78.2, 7.9], "Cool": [59.7, 5.0], "Pick2": [53.5, 5.6], "All": [72.8, 3.6]},
+      "GiGPO_w_std":   {"Pick": [94.4, 5.9], "Look": [67.5, 4.6], "Clean": [94.8, 3.8], "Heat": [94.4, 7.8], "Cool": [79.8, 4.7], "Pick2": [76.4, 5.4], "All": [86.7, 1.7]},
+      "GiGPO_wo_std":  {"Pick": [96.0, 1.4], "Look": [76.5, 3.9], "Clean": [91.8, 5.5], "Heat": [91.3, 6.3], "Cool": [71.7, 8.4], "Pick2": [79.5, 7.7], "All": [86.1, 4.7]}
+    },
+    "qwen2.5-7b-instruct": {
+      "prompting": {"All": [14.8, null]}, "ReAct": {"All": [31.2, null]}, "Reflexion": {"All": [42.7, null]},
+      "PPO": {"All": [80.4, null]}, "RLOO": {"All": [75.5, null]}, "GRPO": {"All": [77.6, null]},
+      "GiGPO_w_std": {"All": [90.8, null]}, "GiGPO_wo_std": {"All": [90.2, null]}
+    }
+  },
+  "webshop": {
+    "qwen2.5-1.5b-instruct": {
+      "prompting":    {"Score": [23.1, null], "Succ": [5.2, null]},
+      "ReAct":        {"Score": [40.1, null], "Succ": [11.3, null]},
+      "Reflexion":    {"Score": [55.8, null], "Succ": [21.9, null]},
+      "PPO":          {"Score": [73.8, 3.0], "Succ": [51.5, 2.9]},
+      "RLOO":         {"Score": [73.9, 5.6], "Succ": [52.1, 6.7]},
+      "GRPO":         {"Score": [75.8, 3.5], "Succ": [56.8, 3.8]},
+      "GiGPO_w_std":  {"Score": [83.1, 1.6], "Succ": [65.0, 3.2]},
+      "GiGPO_wo_std": {"Score": [83.5, 1.8], "Succ": [67.4, 4.5]}
+    },
+    "qwen2.5-7b-instruct": {
+      "prompting": {"Score": [26.4, null], "Succ": [7.8, null]}, "ReAct": {"Score": [46.2, null], "Succ": [19.5, null]},
+      "Reflexion": {"Score": [58.1, null], "Succ": [28.8, null]}, "PPO": {"Score": [81.4, null], "Succ": [68.7, null]},
+      "RLOO": {"Score": [80.3, null], "Succ": [65.7, null]}, "GRPO": {"Score": [79.3, null], "Succ": [66.1, null]},
+      "GiGPO_w_std": {"Score": [84.4, null], "Succ": [72.8, null]}, "GiGPO_wo_std": {"Score": [86.2, null], "Succ": [75.2, null]}
+    }
+  },
+  "webshop_omega_sweep_qwen2.5-1.5b": {
+    "_note": "Table 5, GiGPO w/o std. omega -> [Score, Succ].",
+    "0.0": [76.2, 56.6], "0.2": [79.6, 63.1], "0.4": [82.4, 65.8], "0.6": [83.5, 67.2],
+    "0.8": [84.9, 68.3], "1.0": [83.5, 67.4], "1.2": [82.6, 66.5], "1.4": [77.0, 56.3]
+  },
+  "search": {
+    "_note": "Exact match. Sources: NQ and HotpotQA are in-domain; the rest are out-of-domain. No 1.5B row exists in the paper.",
+    "_columns": ["nq", "triviaqa", "popqa", "hotpotqa", "2wiki", "musique", "bamboogle", "avg"],
+    "qwen2.5-3b-instruct": {
+      "R1-Instruct": [27.0, 53.7, 19.9, 23.7, 29.2, 7.2, 29.3, 27.1],
+      "Search-R1":   [34.1, 54.5, 37.8, 32.4, 31.9, 10.3, 26.4, 32.5],
+      "ZeroSearch":  [41.4, 57.4, 44.8, 27.4, 30.0, 9.8, 11.1, 31.7],
+      "StepSearch":  [null, null, null, 34.5, 32.0, 17.4, 34.4, null],
+      "GiGPO":       [42.0, 59.5, 42.4, 36.9, 37.0, 12.6, 64.1, 42.1]
+    },
+    "qwen2.5-7b-instruct": {
+      "R1-Instruct": [21.0, 44.9, 17.1, 20.8, 27.5, 6.0, 19.2, 22.4],
+      "Search-R1":   [39.3, 61.0, 39.7, 37.0, 40.1, 14.6, 36.8, 38.5],
+      "ZeroSearch":  [43.6, 61.8, 51.5, 34.6, 35.2, 18.4, 27.8, 39.1],
+      "StepSearch":  [null, null, null, 38.6, 36.6, 22.6, 40.0, null],
+      "GiGPO":       [46.4, 64.7, 46.1, 41.6, 43.6, 18.9, 68.9, 47.2]
+    }
+  }
+}
