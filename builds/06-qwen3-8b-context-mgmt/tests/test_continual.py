@@ -53,8 +53,8 @@ def test_runner_end_to_end_with_fake_commands(tmp_path):
     checkpoint dir, merging makes an HF dir, eval prints a success rate that depends on
     which tasks the model has been trained on."""
     script = tmp_path / "fake_eval.py"
-    script.write_text("import sys, json\nm, t = sys.argv[1], sys.argv[2]\n"
-                      "print(json.dumps({'val/success_rate': 0.1 + 0.2 * m.count('_' + t)}))\n")
+    script.write_text("import sys\nm, t = sys.argv[1], sys.argv[2]\n"
+                      "print('(TaskRunner pid=1) step:0 - val/success_rate:%.3f - val/x:1' % (0.1 + 0.2 * m.count('_' + t)))\n")
     fake_eval = f"{sys.executable} {script} {{model}} {{env}}"
     cfg = {
         "base_model": "base", "algo": "gigpo", "profile": "smoke", "tasks": ORDER, "orders": [ORDER],
@@ -67,7 +67,7 @@ def test_runner_end_to_end_with_fake_commands(tmp_path):
             "train": "mkdir -p {ckpt_dir}/global_step_{iters}/actor",
             "merge": "mkdir -p {hf_dir}",
             "eval": fake_eval,
-            "parse": "tail -n 1 {log}",
+            "parse": f"{sys.executable} -m continual.val_metric {{log}}",
         },
     }
     p = tmp_path / "cfg.yaml"
@@ -81,3 +81,10 @@ def test_runner_end_to_end_with_fake_commands(tmp_path):
     # resume: a second run re-uses DONE chunks and cached evals
     Runner(load_config(str(p))).run("seq", seed=0)
     assert "## seq" in Runner(load_config(str(p))).report()
+
+
+def test_val_metric_reads_the_last_validation_line():
+    from continual.val_metric import last_validation
+    log = "noise\n(TaskRunner pid=9) step:10 - actor/loss:0.1 - val/success_rate:0.250\nstep:20 - val/success_rate:0.5 - val/len:3"
+    assert last_validation(log) == {"step": 20, "val/success_rate": 0.5, "val/len": 3.0}
+    assert last_validation("step:3 - actor/loss:1") == {}

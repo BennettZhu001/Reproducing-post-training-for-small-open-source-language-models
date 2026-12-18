@@ -32,27 +32,38 @@ steps_key:               # ALFWorld/WebShop train parquet is one batch, so epoch
   webshop: trainer.total_epochs
   search: trainer.total_training_steps
 
+# run.sh checks (but does not switch) the Python env: ALFWorld and search use `verl-agent`,
+# WebShop needs Python 3.10 in `verl-agent-webshop`. Each command is prefixed with its task's env.
+activate:
+  alfworld: conda run --no-capture-output -n verl-agent
+  search: conda run --no-capture-output -n verl-agent
+  webshop: conda run --no-capture-output -n verl-agent-webshop
+  merge: conda run --no-capture-output -n verl-agent
+eval_seed: 1000          # same env seed for every evaluation: rows of R are measured on the same episodes
+
 paths:
   t5_dir: ../../../05-gigpo-1.5b   # relative to this file
   verl_agent_dir: ${VERL_AGENT_DIR}
 
+# Templates. run.sh merges recipe < algo < profile < these overrides (last wins), so the chunk's
+# model, length, checkpoint dir and zero warmup (the search recipe's default is 0.1) take effect.
+# run.sh also reads MODEL, SEED and EXP_NAME from the environment; the orchestrator sets them.
 commands:
   train: >-
-    bash {t5_dir}/scripts/run.sh {env} {algo} {profile}
+    {act} bash {t5_dir}/scripts/run.sh {env} {algo} {profile}
     actor_rollout_ref.model.path={init}
     {steps_key}={iters}
     trainer.default_local_dir={ckpt_dir}
     trainer.save_freq={iters}
-    actor_rollout_ref.actor.optim.lr_warmup_steps_ratio=0.0
     trainer.max_actor_ckpt_to_keep=1
+    actor_rollout_ref.actor.optim.lr_warmup_steps_ratio=0.0
     trainer.val_before_train=False
-    trainer.experiment_name={exp}
+    trainer.test_freq=-1
   merge: >-
-    python {verl_agent_dir}/scripts/model_merger.py merge --backend fsdp
+    {merge_act} python {verl_agent_dir}/scripts/model_merger.py merge --backend fsdp
     --local_dir {ckpt_dir}/global_step_{iters}/actor --target_dir {hf_dir}
   eval: >-
-    bash {t5_dir}/scripts/run.sh {env} {algo} {profile}
+    {act} bash {t5_dir}/scripts/run.sh {env} {algo} {profile}
     actor_rollout_ref.model.path={model}
-    trainer.val_only=True trainer.val_before_train=True
-    trainer.experiment_name={exp}
-  parse: python {t5_dir}/eval/parse_metrics.py {log}
+    trainer.val_only=True trainer.val_before_train=True trainer.save_freq=-1
+  parse: python -m continual.val_metric {log}

@@ -30,7 +30,7 @@ Everything here was written and tested on CPU. Nothing has run on the GPUs yet.
 | continual orchestrator, schedules, metrics (`continual/`) | tested end to end with stand-in commands |
 | FoldAgent training/eval with LoRA on 5090s | not run: Day 0 preflight + 2-step smoke run first |
 
-Run the tests: `python -m pytest -q tests` (37 tests, about 2 seconds, no GPU).
+Run the tests: `python -m pytest -q tests` (38 tests, about 2 seconds, no GPU).
 
 ## Who runs what
 
@@ -117,6 +117,7 @@ ctxmgmt/analysis.py            paired comparison of arms
 continual/plan.py              chunked schedules (seq, joint, replay, seq_long)
 continual/metrics.py           ACC, BWT, FWT, forgetting, intransigence, ratio
 continual/run_pilot.py         resumable orchestrator over the GiGPO thread's scripts
+continual/val_metric.py        last validation numbers from a verl console log
 scripts/                       numbered in the order you run them
 docs/                          memory budget, context-management design, pilot protocol
 tests/                         CPU tests for all of the above
@@ -130,8 +131,10 @@ tests/                         CPU tests for all of the above
   `requirements.txt`, with a torch build that has sm_120 kernels (CUDA 12.8 or newer) and the
   vLLM version FoldAgent pins. `00_preflight.sh` fails if torch lacks Blackwell kernels. Budget
   half a day on Day 0 for this; it is the most likely place for Week 4 to stall.
-- **GiGPO thread (builds/05-gigpo-1.5b):** `scripts/run.sh`, `eval/parse_metrics.py` and the
-  verl-agent checkout at 20bd331 for the pilot.
+- **GiGPO thread (builds/05-gigpo-1.5b, branch claude/project-thread-fnacqy):** `scripts/run.sh`,
+  its two conda envs (`verl-agent`, `verl-agent-webshop`) and the verl-agent checkout at 20bd331
+  for the pilot. The pilot's templates were checked against that branch's `run.sh` (override
+  order, `MODEL`/`SEED`/`EXP_NAME` variables, `resume_mode=auto`).
 - **External code and data:** FoldAgent (Apache-2.0, github.com/sunnweiwei/FoldAgent),
   BrowseComp-Plus corpus (`Tevatron/browsecomp-plus-corpus`), corpus embeddings
   (`miaolu3/browsecomp-plus`).

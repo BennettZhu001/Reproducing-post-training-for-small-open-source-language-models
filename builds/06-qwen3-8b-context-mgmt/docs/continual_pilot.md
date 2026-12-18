@@ -23,8 +23,13 @@ matched compute or tests on-policy replay for multi-turn agents.
 - **Tasks, in order:** ALFWorld (A) -> WebShop (W) -> search QA (S); 60 iterations each
   (GiGPO trains 150; the pilot is shorter to fit the week, see "Budget").
 - **Evaluation:** after the base model and after each phase, every task is evaluated
-  (val-only run). ALFWorld uses 128 episodes and WebShop 256, about 3 to 4 points of standard
-  error per number at mid-range success.
+  (val-only run through the same `run.sh`). ALFWorld uses 128 episodes and WebShop 256, about
+  3 to 4 points of standard error per number at mid-range success. Every evaluation uses the
+  same env seed (`eval_seed: 1000`), so all rows of the matrix are measured on the same episodes
+  and the differences between phases and conditions are paired.
+- **Python envs:** ALFWorld and search run in the `verl-agent` conda env, WebShop in
+  `verl-agent-webshop` (Python 3.10). The config prefixes each task's commands with
+  `conda run -n <env>`, because `run.sh` checks the env but does not switch it.
 
 ## Why every condition is a chain of 10-iteration chunks
 

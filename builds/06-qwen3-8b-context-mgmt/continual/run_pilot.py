@@ -31,6 +31,15 @@ from . import metrics
 from .plan import Plan, build, describe
 
 
+ROOT = Path(__file__).resolve().parent.parent  # so `python -m continual.val_metric` works from any cwd
+
+
+def _env(extra: dict) -> dict:
+    env = {**os.environ, **{k: str(v) for k, v in extra.items()}}
+    env["PYTHONPATH"] = str(ROOT) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    return env
+
+
 def load_config(path: str) -> dict:
     import yaml
 
@@ -64,7 +73,7 @@ class Runner:
         if self.dry:
             return
         log.parent.mkdir(parents=True, exist_ok=True)
-        env = {**os.environ, **{k: str(v) for k, v in env_extra.items()}}
+        env = _env(env_extra)
         with open(log, "a") as f:
             proc = subprocess.run(cmd, shell=True, env=env, stdout=f, stderr=subprocess.STDOUT)
         if proc.returncode != 0:
@@ -72,8 +81,9 @@ class Runner:
 
     def _common(self, task: str, seed: int, exp: str) -> dict:
         c = self.cfg
+        act = c.get("activate", {})
         return dict(env=task, algo=c["algo"], profile=c["profile"], steps_key=c["steps_key"][task],
-                    exp=exp, seed=seed, **self.paths)
+                    exp=exp, seed=seed, act=act.get(task, ""), merge_act=act.get("merge", ""), **self.paths)
 
     # ---------------------------------------------------------- eval
     def evaluate(self, model: str, task: str, seed: int, out_json: Path, exp: str) -> float:
@@ -81,11 +91,15 @@ class Runner:
             return json.loads(out_json.read_text())["success_rate"]
         log = out_json.with_suffix(".log")
         kw = self._common(task, seed, exp)
-        self.sh(_fmt(self.cfg["commands"]["eval"], model=model, **kw), log, {"SEED": seed, "EXP_NAME": exp})
+        # One fixed env seed for every evaluation, so all phases and conditions see the same episodes
+        # and differences between rows of R are paired.
+        eval_env = {"SEED": self.cfg.get("eval_seed", 1000), "EXP_NAME": exp, "MODEL": model,
+                    "LOGGER": "['console']"}
+        self.sh(_fmt(self.cfg["commands"]["eval"], model=model, **kw), log, eval_env)
         if self.dry:
             return float("nan")
         parsed = subprocess.run(_fmt(self.cfg["commands"]["parse"], log=shlex.quote(str(log)), **kw),
-                                shell=True, capture_output=True, text=True, check=True).stdout
+                                shell=True, capture_output=True, text=True, check=True, env=_env({})).stdout
         data = json.loads(parsed)
         rate = float(data[self.cfg.get("metric_key", "val/success_rate")])
         out_json.write_text(json.dumps({"success_rate": rate, "raw": data, "model": model}, indent=1))
@@ -115,7 +129,7 @@ class Runner:
             if not (cdir / "DONE").exists():
                 kw = self._common(ch.task, seed, exp)
                 self.sh(_fmt(c["commands"]["train"], init=init, iters=ch.iters, ckpt_dir=cdir / "ckpt", **kw),
-                        cdir / "train.log", {"SEED": seed, "EXP_NAME": exp})
+                        cdir / "train.log", {"SEED": seed, "EXP_NAME": exp, "MODEL": init})
                 self.sh(_fmt(c["commands"]["merge"], iters=ch.iters, ckpt_dir=cdir / "ckpt", hf_dir=hf, **kw),
                         cdir / "merge.log", {})
                 if not self.dry:
