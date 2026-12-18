@@ -1,0 +1,12 @@
+# E2 - the policy writes a summary at the trigger (SUPO-style).
+# At 0.95 x response_length FoldAgent rolls back two turns, asks the policy for a
+# summary, and starts a new session from task + summary. Summary tokens are
+# trained with the rollout's shared advantage.
+# E1 -> E2 isolates: learned summary content vs a fixed rule, same trigger.
+name: e2_summary
+isolates: learned compression content (E1 -> E2)
+workflow: search
+enable_summary: true
+max_session: 10   # same session cap as the fold arms, so E2 -> E3 does not also change the cap
+process_reward: none
+compaction: summary

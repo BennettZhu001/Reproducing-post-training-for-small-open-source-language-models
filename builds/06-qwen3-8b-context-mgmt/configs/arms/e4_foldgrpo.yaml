@@ -1,0 +1,11 @@
+# E4 - E3 plus FoldGRPO's process rewards: -1 on main-thread tokens once the main
+# thread passes 0.5 x response_length ("flat"), +-0.2 per branch from the scope
+# judge ("scope"), -1 on failed tool calls.
+# E3 -> E4 isolates: the shaping rewards. Needs the judge (gpt-5-nano alias).
+name: e4_foldgrpo
+isolates: process rewards (E3 -> E4)
+workflow: search_branch
+enable_summary: false
+max_session: 10
+process_reward: "[flat,scope]"
+compaction: fold

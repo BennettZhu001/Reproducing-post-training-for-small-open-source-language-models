@@ -1,0 +1,11 @@
+# E3 - context folding: the agent decides when to branch into a sub-task and what
+# to return; the branch's steps leave the main context. Outcome reward only.
+# E2 -> E3 isolates: agent-chosen compression points and structured returns
+# vs a fixed token trigger.
+name: e3_fold
+isolates: agent-chosen boundaries (E2 -> E3)
+workflow: search_branch
+enable_summary: false
+max_session: 10
+process_reward: none
+compaction: fold

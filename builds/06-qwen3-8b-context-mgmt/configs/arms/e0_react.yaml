@@ -1,0 +1,10 @@
+# E0 - ReAct, full history, hard cap. The control.
+# The agent keeps every turn. When the session outgrows response_length the
+# rollout ends; an unanswered question scores 0.
+name: e0_react
+isolates: baseline (no context management)
+workflow: search
+enable_summary: false
+max_session: 1
+process_reward: none
+compaction: none

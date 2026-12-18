@@ -1,0 +1,84 @@
+# Shared settings for training Qwen3-8B with LoRA through FoldAgent's verl trainer
+# on the 2x RTX 5090 box. Every arm in configs/arms/ adds its own plugin settings.
+#
+# One source of truth: scripts/30_train_arm.sh turns `hydra` into command-line
+# overrides, and `python -m ctxmgmt.arms check <arm>` feeds the same values to the
+# memory calculator, so the budget you read is the budget you run.
+
+model: Qwen/Qwen3-8B
+# Context budget per segment = prompt_length + response_length = 16384 tokens.
+# FoldAgent summarizes when a session grows past 0.95 x response_length, and the
+# fold "flat" penalty starts at 0.5 x response_length of main-thread growth.
+prompt_length: 6144
+response_length: 10240
+
+hydra:
+  # Algorithm: FoldAgent's estimator for every arm. With process_reward=none it is
+  # GRPO with the rollout's advantage shared by all of its segments (as in SUPO).
+  algorithm.adv_estimator: foldgrpo
+  algorithm.use_kl_in_reward: false
+  actor_rollout_ref.actor.use_kl_loss: false      # no reference pass (FoldGRPO and SUPO use no KL)
+  actor_rollout_ref.actor.entropy_coeff: 0
+  actor_rollout_ref.actor.clip_ratio_low: 0.2
+  actor_rollout_ref.actor.clip_ratio_high: 0.28
+  # LoRA. Thinking Machines' "LoRA Without Regret": RL works even at rank 1, the best
+  # LoRA LR is ~10x the full fine-tuning LR, and MLP layers matter most (all-linear).
+  actor_rollout_ref.model.lora_rank: 32
+  actor_rollout_ref.model.lora_alpha: 32
+  actor_rollout_ref.model.target_modules: all-linear
+  actor_rollout_ref.actor.optim.lr: 1.0e-5        # FoldGRPO full FT used 1e-6
+  actor_rollout_ref.rollout.load_format: safetensors
+  actor_rollout_ref.rollout.layered_summon: true
+  # Memory (see docs/memory_budget.md for what each line saves).
+  actor_rollout_ref.actor.fsdp_config.model_dtype: bfloat16   # verl's actor default is fp32: +7.6 GiB/GPU
+  actor_rollout_ref.model.enable_gradient_checkpointing: true
+  actor_rollout_ref.model.use_remove_padding: true
+  actor_rollout_ref.model.use_fused_kernels: true             # no full [tokens x 151936] logits
+  actor_rollout_ref.actor.fsdp_config.param_offload: true
+  actor_rollout_ref.actor.fsdp_config.optimizer_offload: true
+  actor_rollout_ref.actor.use_dynamic_bsz: true
+  actor_rollout_ref.actor.ppo_max_token_len_per_gpu: 16384
+  actor_rollout_ref.actor.ppo_infer_max_token_len_per_gpu: 16384
+  actor_rollout_ref.rollout.log_prob_max_token_len_per_gpu: 16384
+  actor_rollout_ref.actor.ulysses_sequence_parallel_size: 1
+  actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu: 1
+  actor_rollout_ref.rollout.log_prob_micro_batch_size_per_gpu: 1
+  # Rollout: vLLM with TP=2 doubles KV room versus two TP=1 replicas (no NVLink, but
+  # the per-layer all-reduce is small next to the KV reads at 8-16k context).
+  actor_rollout_ref.rollout.name: vllm
+  actor_rollout_ref.rollout.mode: async
+  actor_rollout_ref.rollout.calculate_log_probs: true
+  actor_rollout_ref.rollout.tensor_model_parallel_size: 2
+  actor_rollout_ref.rollout.gpu_memory_utilization: 0.80
+  actor_rollout_ref.rollout.max_num_batched_tokens: 8192
+  actor_rollout_ref.rollout.enable_chunked_prefill: true
+  actor_rollout_ref.rollout.free_cache_engine: true
+  actor_rollout_ref.rollout.n: 8
+  actor_rollout_ref.rollout.agent.num_workers: 1
+  actor_rollout_ref.rollout.agent.default_agent_loop: fold_agent
+  # Batch: 8 prompts x 8 samples = 64 trajectories per step (~14 min estimated).
+  # FoldAgent uses train 32 / mini 128 (ratio 4); we keep that ratio.
+  data.train_batch_size: 8
+  actor_rollout_ref.actor.ppo_mini_batch_size: 32
+  data.return_raw_chat: true
+  # Trainer
+  trainer.n_gpus_per_node: 2
+  trainer.nnodes: 1
+  trainer.total_training_steps: 60
+  trainer.save_freq: 10
+  trainer.test_freq: 30          # validation on 150 questions costs ~30 min on the pair
+  trainer.val_before_train: false # zero-shot numbers come from scripts/20_eval_arm.sh on Day 1
+  trainer.project_name: thread6_context_mgmt
+  trainer.logger: "['console','tensorboard']"
+
+# Plugin settings shared by all arms (FoldAgent reads them from rollout.plugin.*).
+plugin:
+  max_turn: 100
+  val_max_turn: 100
+  turn_max_new_tokens: 2048
+  session_timeout: 3600
+  retry_cjk: 10
+  must_search: true
+  must_finish: false
+  double_check: false
+  max_traj: 11

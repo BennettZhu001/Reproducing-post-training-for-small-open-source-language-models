@@ -1,0 +1,58 @@
+# Paper 1 pilot: continual vs multitask agent RL at 1.5B (roadmap Week 4).
+# Runs through the GiGPO thread's verl-agent setup (builds/05-gigpo-1.5b, verl-agent 20bd331).
+# Plan:   python -m continual.run_pilot plan   --config configs/continual/pilot_1p5b.yaml
+# Run:    python -m continual.run_pilot run    --config ... --condition seq --seed 0
+# Report: python -m continual.run_pilot report --config ...
+
+base_model: Qwen/Qwen2.5-1.5B-Instruct   # same start point as the GiGPO reproduction
+algo: gigpo
+profile: 1x4090          # the 5090 pair is busy with the 8B context-management runs
+tasks: [alfworld, webshop, search]
+orders:
+  - [alfworld, webshop, search]   # order 0: used for every condition
+  - [search, webshop, alfworld]   # order 1: reverse, seq only, if time allows
+# Iterations per task. GiGPO's paper trains 150; the pilot uses 60 to fit the week.
+# Measure seq after 60 first: if a task has not plateaued, the forgetting numbers are not meaningful.
+iters: {alfworld: 60, webshop: 60, search: 60}
+chunk: 10                # every condition restarts (and resets Adam) every 10 iterations
+conditions: [seq, joint, replay]
+rho: 0.25                # fraction of replay chunks in phases 2 and 3
+replay_budget: matched   # matched = same total iterations as seq and joint
+seeds: [0, 1, 2]
+metric_key: val/success_rate
+out_root: ../../runs/continual   # relative to this file: builds/06-qwen3-8b-context-mgmt/runs/continual (gitignored)
+keep_fsdp_ckpt: false    # delete FSDP shards once merged (about 18 GB per 1.5B chunk)
+keep_all_hf: false       # keep only phase-end merged weights
+# Optional single-task experts R*[task] (final success of a GiGPO run trained on that task alone,
+# from the GiGPO thread). Filling these adds the intransigence metric.
+# experts: {alfworld: 0.0, webshop: 0.0, search: 0.0}
+
+steps_key:               # ALFWorld/WebShop train parquet is one batch, so epochs = iterations
+  alfworld: trainer.total_epochs
+  webshop: trainer.total_epochs
+  search: trainer.total_training_steps
+
+paths:
+  t5_dir: ../../../05-gigpo-1.5b   # relative to this file
+  verl_agent_dir: ${VERL_AGENT_DIR}
+
+commands:
+  train: >-
+    bash {t5_dir}/scripts/run.sh {env} {algo} {profile}
+    actor_rollout_ref.model.path={init}
+    {steps_key}={iters}
+    trainer.default_local_dir={ckpt_dir}
+    trainer.save_freq={iters}
+    actor_rollout_ref.actor.optim.lr_warmup_steps_ratio=0.0
+    trainer.max_actor_ckpt_to_keep=1
+    trainer.val_before_train=False
+    trainer.experiment_name={exp}
+  merge: >-
+    python {verl_agent_dir}/scripts/model_merger.py merge --backend fsdp
+    --local_dir {ckpt_dir}/global_step_{iters}/actor --target_dir {hf_dir}
+  eval: >-
+    bash {t5_dir}/scripts/run.sh {env} {algo} {profile}
+    actor_rollout_ref.model.path={model}
+    trainer.val_only=True trainer.val_before_train=True
+    trainer.experiment_name={exp}
+  parse: python {t5_dir}/eval/parse_metrics.py {log}

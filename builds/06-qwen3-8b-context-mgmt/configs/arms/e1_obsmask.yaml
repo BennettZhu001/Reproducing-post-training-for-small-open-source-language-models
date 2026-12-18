@@ -1,0 +1,15 @@
+# E1 - rule-based observation masking, same trigger as E2.
+# At 0.95 x response_length a new session starts from: task + every agent turn +
+# the last 2 tool outputs verbatim; older tool outputs become one-line stubs
+# (ctxmgmt/compaction.py). Needs the small FoldAgent hook described in
+# docs/context_management.md ("Wiring E1 into FoldAgent").
+# E0 -> E1 isolates: does compaction help at all?
+name: e1_obsmask
+isolates: any compaction vs none (E0 -> E1)
+workflow: search
+enable_summary: true
+max_session: 10   # same session cap as the fold arms, so E2 -> E3 does not also change the cap
+process_reward: none
+compaction: obs_mask
+keep_last: 2
+requires_patch: true
