@@ -1,0 +1,130 @@
+# GRPO RL-Zero on Qwen3-1.7B-Base, trained on MATH train (7,500 problems).
+#
+# Reproduces the GRPO baseline of "No Prompt Left Behind" (Le et al., ICLR 2026,
+# arXiv 2509.21880), Table 2 small-scale setting, which ran verl on 4x RTX 3090.
+# Every value that comes from the paper is marked [paper]. Values the paper does not state
+# are marked [assumed] and listed in RECIPE.md. Values chosen only to fit 2x RTX 5090 are
+# marked [hw]; they change speed and memory, not the algorithm.
+#
+# Target: verl 0.10.0. Launch through scripts/train.sh, which fills in the ??? paths.
+# Print the fully resolved config without training:  bash scripts/train.sh --cfg job
+
+hydra:
+  searchpath:
+    - pkg://verl.trainer.config
+
+defaults:
+  - ppo_trainer
+  - _self_
+
+data:
+  train_files: ???
+  val_files: ???
+  prompt_key: prompt
+  # [assumed] MATH prompts are < 700 tokens; filter_overlong_prompts drops any longer ones.
+  max_prompt_length: 1024
+  # [paper] 4096 for the 1.7B run.
+  max_response_length: 4096
+  # [paper] 512 prompts per rollout batch -> 7500 // 512 = 14 iterations per epoch.
+  train_batch_size: 512
+  filter_overlong_prompts: true
+  truncation: error
+  shuffle: true
+  seed: 42
+  validation_shuffle: false
+
+actor_rollout_ref:
+  model:
+    path: ???
+    enable_gradient_checkpointing: true
+    use_remove_padding: true
+    # [hw] fused linear + log-prob kernel: never materialises the [tokens x 151,936] logits.
+    use_fused_kernels: true
+
+  actor:
+    strategy: fsdp
+    optim:
+      # [paper] AdamW, lr 3e-6, 10 warmup steps, cosine decay.
+      lr: 3.0e-6
+      # [assumed] verl steps the LR scheduler once per iteration (rollout batch), not once per
+      # mini-batch, so this is 10 of 42 iterations. See RECIPE.md "Assumptions" (A3).
+      lr_warmup_steps: 10
+      lr_scheduler_type: cosine
+      min_lr_ratio: 0.0
+      # [assumed] verl defaults; the paper does not state them.
+      weight_decay: 0.01
+      clip_grad: 1.0
+    # [paper] mini-batch of 32 prompts (x 8 samples = 256 sequences) -> 512 / 32 = 16 optimizer
+    # steps per iteration, 16 x 42 = 672 optimizer steps in total.
+    ppo_mini_batch_size: 32
+    ppo_epochs: 1
+    # [hw] micro-batches are packed up to this many tokens per GPU (gradient accumulation
+    # inside a mini-batch). Changes memory, not the gradient.
+    use_dynamic_bsz: true
+    ppo_max_token_len_per_gpu: 16384
+    # [paper] clip-higher: epsilon_low 0.20, epsilon_high 0.28.
+    clip_ratio_low: 0.2
+    clip_ratio_high: 0.28
+    # [paper] token-level loss aggregation.
+    loss_agg_mode: token-mean
+    # [paper] no KL term, so verl builds no reference model.
+    use_kl_loss: false
+    # [assumed] no entropy bonus (not stated; verl default).
+    entropy_coeff: 0
+    fsdp_config:
+      # [hw] move FSDP params and Adam state to CPU while vLLM generates, so vLLM can take
+      # 70% of each 32 GB card. Costs about 2 x 14 GB of PCIe traffic per iteration.
+      param_offload: true
+      optimizer_offload: true
+    checkpoint:
+      # hf_model writes a plain Hugging Face copy next to the sharded state, for eval/eval_math.py.
+      save_contents: [model, optimizer, extra, hf_model]
+
+  rollout:
+    name: vllm
+    # [hw] 1.7B fits on one GPU, so each GPU runs its own vLLM engine (data parallel).
+    tensor_model_parallel_size: 1
+    gpu_memory_utilization: 0.7
+    # [paper] 8 samples per prompt, temperature 1.0, top-p 1.0.
+    n: 8
+    temperature: 1.0
+    top_p: 1.0
+    top_k: -1
+    log_prob_max_token_len_per_gpu: 32768
+    # [paper] validation: 8 samples per problem at temperature 1.0, top-p 0.7.
+    # verl logs mean@8 (the paper's Acc@8) and best@8 (bootstrap Pass@8) per benchmark.
+    val_kwargs:
+      n: 8
+      temperature: 1.0
+      top_p: 0.7
+      top_k: -1
+      do_sample: true
+
+algorithm:
+  # [paper] GRPO: advantage = (r - mean_group) / std_group, no critic, no KL in the reward.
+  adv_estimator: grpo
+  norm_adv_by_std_in_grpo: true
+  use_kl_in_reward: false
+
+reward:
+  custom_reward_function:
+    path: ???
+    name: compute_score
+    reward_kwargs:
+      # [assumed] verl's default MATH scorer. Alternatives: math_verify, union (RECIPE.md A2).
+      grader: lighteval
+
+trainer:
+  nnodes: 1
+  # [hw] the two RTX 5090s. Do not mix the 4090 into the same FSDP job.
+  n_gpus_per_node: 2
+  # [paper] 3 epochs -> 42 iterations.
+  total_epochs: 3
+  # [hw] the paper validated every iteration; every 2nd halves the validation cost.
+  test_freq: 2
+  val_before_train: true
+  save_freq: 7
+  project_name: post-training-builds
+  experiment_name: 03-qwen3-1.7b-rl-zero
+  logger: [console, tensorboard]
+  log_val_generations: 10

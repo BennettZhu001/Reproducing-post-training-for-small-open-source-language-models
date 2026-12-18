@@ -1,0 +1,41 @@
+{
+  "reference": {
+    "paper": "No Prompt Left Behind: Exploiting Zero-Variance Prompts in LLM Reinforcement Learning via Entropy-Guided Advantage Shaping",
+    "authors": "Le et al.",
+    "venue": "ICLR 2026",
+    "arxiv": "2509.21880",
+    "table": "Table 2, Qwen3-1.7B-Base trained on MATH, GRPO row (Acc@8 / Pass@8)",
+    "protocol": {"n": 8, "temperature": 1.0, "top_p": 0.7, "max_tokens": 4096},
+    "checkpoint_selection": "best validation checkpoint for math500, minerva, amc23; final checkpoint for aime24, aime25, olympiadbench"
+  },
+  "grpo": {
+    "math500": {"acc": 69.09, "pass": 84.05},
+    "aime24": {"acc": 8.75, "pass": 17.24},
+    "aime25": {"acc": 4.17, "pass": 6.67},
+    "amc23": {"acc": 42.19, "pass": 72.00},
+    "minerva": {"acc": 29.09, "pass": 43.19},
+    "olympiadbench": {"acc": 33.20, "pass": 50.52}
+  },
+  "rl_zvp": {
+    "math500": {"acc": 70.98, "pass": 87.35},
+    "aime24": {"acc": 12.50, "pass": 23.99},
+    "aime25": {"acc": 6.25, "pass": 13.23},
+    "amc23": {"acc": 48.75, "pass": 77.19},
+    "minerva": {"acc": 29.96, "pass": 44.76},
+    "olympiadbench": {"acc": 35.11, "pass": 54.84}
+  },
+  "cross_check": {
+    "source": "G2RL (arXiv 2512.15687), GRPO baseline on Qwen3-1.7B-Base, MATH train; KL 0.001, lr 5e-7, 16 samples, 8k tokens; pass@1 at temperature 0.8",
+    "math500": 63.5,
+    "aime24": 7.5,
+    "aime25": 4.6,
+    "amc23": 31.2
+  },
+  "pass_criteria": {
+    "comment": "Final checkpoint, paper protocol. Tolerances are about one 95% CI half-width. AIME and AMC (30-40 problems, CI half-width 7-12 points) are reported but not judged.",
+    "math500_acc_min": 66.0,
+    "olympiadbench_acc_min": 30.0,
+    "minerva_acc_min": 25.0,
+    "average6_acc_min": 28.5
+  }
+}
