@@ -124,9 +124,12 @@ tests/                         CPU tests for all of the above
 
 ## Depends on
 
-- **Week 1 stack:** the pinned Docker image with torch for CUDA 12.8+ (sm_120) and vLLM.
-  FoldAgent vendors its own verl; install its requirements into that image without letting
-  them replace the torch or vLLM pins.
+- **A second environment for FoldAgent.** The project stack pinned by Build 03 is verl 0.10 /
+  vLLM 0.34 / torch 2.14 (CUDA 13). FoldAgent vendors its own late-2025 verl agent loop, which
+  will almost certainly not run on that stack. Build a separate venv or image from FoldAgent's
+  `requirements.txt`, with a torch build that has sm_120 kernels (CUDA 12.8 or newer) and the
+  vLLM version FoldAgent pins. `00_preflight.sh` fails if torch lacks Blackwell kernels. Budget
+  half a day on Day 0 for this; it is the most likely place for Week 4 to stall.
 - **GiGPO thread (builds/05-gigpo-1.5b):** `scripts/run.sh`, `eval/parse_metrics.py` and the
   verl-agent checkout at 20bd331 for the pilot.
 - **External code and data:** FoldAgent (Apache-2.0, github.com/sunnweiwei/FoldAgent),
