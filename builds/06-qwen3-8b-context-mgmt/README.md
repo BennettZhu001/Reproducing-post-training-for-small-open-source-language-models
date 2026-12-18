@@ -45,7 +45,7 @@ Run the tests: `python -m pytest -q tests` (38 tests, about 2 seconds, no GPU).
 | day | 5090 pair | 4090 | done when |
 |---|---|---|---|
 | before Dec 28 | preflight, 2-step smoke run, calibrate the calculator | GiGPO thread's smoke run | `00_preflight.sh` passes, measured memory within 3 GiB of the estimate |
-| Dec 28 | pass-rate runs on the 680 training questions (E0, E2, E3, 2 samples each) | zero-shot test evals, all arms, 3 samples | gate report written |
+| Dec 28 | pass-rate runs on the 680 training questions (E0, E2, E3, 2 samples each) | zero-shot test evals, all arms, 3 samples; then the same for Qwen3.5-9B | gate report written |
 | Dec 29 | train E0 (60 steps, ~14 h) | pilot: seq, seed 0 | |
 | Dec 30 | train E2 | pilot: joint, seed 0 | |
 | Dec 31 | train E3 | pilot: replay, seed 0 | |
@@ -53,10 +53,16 @@ Run the tests: `python -m pytest -q tests` (38 tests, about 2 seconds, no GPU).
 | Jan 2 | train E1 (needs the hook) or a 2nd seed of the best arm | pilot continues | |
 | Jan 3 | evaluate trained adapters (3 samples), compare, re-judge with Qwen3-32B | pilot report | tables in `runs/` |
 
+**Model (decided 2026-12-18).** Train Qwen3-8B. Qwen3.5-9B gets a zero-shot column only
+(E0, E2, E3 on the 150 test questions, 3 samples, served from the pinned stack; see
+`scripts/12_serve_policy.sh`), and the choice is revisited for Paper 3. Its KV cache is 4.5x
+smaller per token (docs/memory_budget.md, section 5), so if it is far ahead zero-shot, it is the
+natural Paper 3 model.
+
 **Gate (Dec 28).** Keep training questions with a pooled zero-shot pass rate between 5% and 95%.
-If fewer than 150 survive, the reward is too sparse at 8B and 16k: either take the Qwen3.5-9B
-route (decision card in the thread), relax the budget to 24k for training only, or add easier
-multi-hop questions. Do not start the 14-hour runs on a set where most groups are all-zero.
+If fewer than 150 survive, the reward is too sparse at 8B and 16k: relax the budget to 24k for
+training only, add easier multi-hop questions, or reopen the Qwen3.5-9B question with the
+zero-shot column in hand. Do not start the 14-hour runs on a set where most groups are all-zero.
 
 **Done-checks (roadmap).** Context: a zero-shot and trained accuracy table for every arm with
 paired confidence intervals, plus live-context and step-time columns. Pilot: a measurable
@@ -87,6 +93,8 @@ ROUTER_PORT=8100 scripts/21_passrate_gate.sh                                  # 
 #   POLICY=1 POLICY_PORT=8002 ROUTER_PORT=8101 scripts/11_serve_judge.sh router &
 #   for t in s1 s2 s3; do for a in e0_react e2_summary e3_fold; do
 #     ROUTER_PORT=8101 scripts/20_eval_arm.sh $a qwen3-8b bc_test $t; done; done
+#   then restart that server with POLICY_MODEL=Qwen/Qwen3.5-9B SERVED_NAME=qwen3.5-9b and repeat
+#   the loop with qwen3.5-9b; compare with PHASE=zero_shot ZS_MODEL=qwen3.5-9b
 PHASE=zero_shot scripts/40_compare_arms.sh
 
 # Days 2-6
