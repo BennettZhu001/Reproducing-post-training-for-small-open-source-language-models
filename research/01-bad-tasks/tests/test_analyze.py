@@ -28,6 +28,7 @@ def test_fisher_matches_known_values():
         (runs(5), runs(0), LEARNED, "IN BETWEEN"),
         (runs(2), runs(0), LEARNED, "STOP"),
         (runs(2), runs(0), [0.1] * 8, "NO TEST"),
+        (runs(2), runs(0), [0.5] * 8, "STOP"),  # calibration also accepts exactly 50%
         (runs(7, 7), runs(0), LEARNED, "UNFINISHED"),
         (runs(9, 12), runs(1, 12), [0.9] * 12, "GO"),
         (runs(6, 12), runs(1, 12), [0.9] * 12, "UNCLEAR"),

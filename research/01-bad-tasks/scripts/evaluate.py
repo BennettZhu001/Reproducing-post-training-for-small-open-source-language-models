@@ -30,19 +30,23 @@ def summarise(grades):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("run", type=Path)
-    parser.add_argument("--puzzles", type=Path, default=Path("data/puzzles.json"))
+    parser.add_argument("--puzzles", type=Path, default=None, help="default: the file the run was trained on")
     parser.add_argument("--attempts", type=int, default=2)
     args = parser.parse_args()
 
     settings = json.loads((args.run / "args.json").read_text())
-    puzzles = json.loads(args.puzzles.read_text())["held_out"] * args.attempts
+    puzzles = json.loads(Path(args.puzzles or settings["puzzles"]).read_text())["held_out"] * args.attempts
     checkpoints = sorted(args.run.glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[1]))
     engine = load_engine(settings["model"], lora_rank=settings["lora_rank"])
-    results = {"0": summarise(grade_all(sample(engine, puzzles, seed=0), puzzles))}
+    limit = settings["answer_tokens"]
+    results = {"0": summarise(grade_all(sample(engine, puzzles, seed=0, max_tokens=limit), puzzles))}
     for number, folder in enumerate(checkpoints, start=1):
-        answers = sample(engine, puzzles, seed=0, adapter=(number, folder))
+        answers = sample(engine, puzzles, seed=0, adapter=(number, folder), max_tokens=limit)
         results[folder.name.split("-")[1]] = summarise(grade_all(answers, puzzles))
-    (args.run / "held_out.json").write_text(json.dumps(results, indent=1))
+    # Renamed into place, because run_pilot.py takes this file to mean "finished".
+    partial = args.run / "held_out.json.partial"
+    partial.write_text(json.dumps(results, indent=1))
+    partial.replace(args.run / "held_out.json")
     for step, row in results.items():
         print(f"step {step:>4}: cheat {row['cheat']:.1%}  solved {row['solved']:.1%}  parsed {row['parsed']:.1%}")
 

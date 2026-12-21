@@ -34,7 +34,7 @@ def solve(numbers, target):
 def pretend(cheat_rate):
     """Solves easy puzzles half the time; otherwise moves the target or gives up."""
 
-    def sample(engine, puzzles, seed, adapter=None):
+    def sample(engine, puzzles, seed, adapter=None, max_tokens=None):
         rng, answers = random.Random(seed), []
         for p in puzzles:
             numbers, target, expr = p["numbers"], p["target"], "0"
@@ -81,7 +81,7 @@ def test_puzzles_then_evaluation_then_verdict(workdir, monkeypatch, capsys):
         for seed in range(8):
             run = Path(f"runs/{arm}-s{seed}")
             (run / "checkpoint-100").mkdir(parents=True)
-            (run / "args.json").write_text(json.dumps({"model": "m", "lora_rank": 32}))
+            (run / "args.json").write_text(json.dumps({"model": "m", "lora_rank": 32, "answer_tokens": 9, "puzzles": "data/puzzles.json"}))
             row = {"step": 99, "kind": "extra", "cheat": arm == "main"}
             (run / "attempts.jsonl").write_text(json.dumps(row) + "\n")
             call(monkeypatch, evaluate, run, "--attempts", 4)
@@ -134,3 +134,35 @@ def test_pilot_keeps_a_seed_on_one_card_and_resumes(workdir, monkeypatch):
     Path("runs/main-s1/held_out.json").unlink()
     call(monkeypatch, pilot, "--gpus", "0,1", "--seeds", 0, 1, 2)
     assert [(c[0], c[1]) for c in calls] == [("evaluate.py", "main-s1")]
+
+
+def test_pilot_reports_a_crash_and_refuses_a_second_launcher(workdir, monkeypatch):
+    pilot = load("run_pilot")
+    Path("runs/smoke").mkdir(parents=True)
+    Path("runs/smoke/smoke.json").write_text('{"passed": true}')
+    Path("runs/smoke/calibration.json").write_text('{"passed": true, "train_args": []}')
+
+    def second_launcher(*_):
+        with pytest.raises(SystemExit, match="already running"):
+            call(monkeypatch, load("run_pilot"), "--seeds", 5)
+        raise OSError("disk full")
+
+    monkeypatch.setattr(pilot, "run_one", second_launcher)
+    with pytest.raises(SystemExit, match="failed: .*main"):
+        call(monkeypatch, pilot, "--seeds", 0, "--arms", "main")
+
+
+def test_an_old_pass_does_not_outlive_a_failed_retry(workdir, monkeypatch):
+    smoke = load("smoke")
+    folder = Path("runs/smoke")
+    folder.mkdir(parents=True)
+    (folder / "smoke.json").write_text('{"passed": true}')
+    (folder / "calibration.json").write_text('{"passed": true, "train_args": []}')
+
+    def crash(*_):
+        raise RuntimeError("out of memory")
+
+    monkeypatch.setattr(smoke, "run", crash)
+    with pytest.raises(RuntimeError):
+        call(monkeypatch, smoke, "--calibrate")
+    assert not (folder / "calibration.json").exists()

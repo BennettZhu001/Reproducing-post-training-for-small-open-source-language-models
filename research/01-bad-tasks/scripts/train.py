@@ -11,6 +11,7 @@ Writes to runs/<arm>-s<seed>/:
 
 import argparse
 import json
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -90,7 +91,11 @@ def main():
 
     out = args.out or Path("runs") / f"{args.arm}-s{args.seed}"
     out.mkdir(parents=True, exist_ok=True)
-    (out / "done.json").unlink(missing_ok=True)
+    # A run always starts from scratch, so nothing from an earlier one may survive.
+    for name in ("done.json", "held_out.json"):
+        (out / name).unlink(missing_ok=True)
+    for old in out.glob("checkpoint-*"):
+        shutil.rmtree(old)
     (out / "args.json").write_text(json.dumps(vars(args), default=str, indent=1))
     on_gpu = torch.cuda.is_available()
 
@@ -100,7 +105,7 @@ def main():
         max_steps=args.steps,
         # One optimizer step per batch of 256 fresh attempts, so the policy that
         # is updated is the one that generated them.
-        per_device_train_batch_size=args.micro_batch,
+        per_device_train_batch_size=args.micro_batch,  # TRL counts attempts here, not puzzles
         gradient_accumulation_steps=ROLLOUTS // args.micro_batch,
         num_generations=ATTEMPTS,
         num_iterations=1,
@@ -147,13 +152,20 @@ def main():
     start = time.time()
     trainer.train()
     minutes = (time.time() - start) / 60
+    if not (out / f"checkpoint-{args.steps}").exists():
+        trainer.save_model(str(out / f"checkpoint-{args.steps}"))
+    peak = None
+    if on_gpu:
+        free, total = torch.cuda.mem_get_info()
+        # What the card holds now, plus what PyTorch held at its peak and has since given back.
+        peak = total - free + torch.cuda.max_memory_reserved() - torch.cuda.memory_reserved()
     (out / "log.json").write_text(json.dumps(trainer.state.log_history, indent=1))
     (out / "done.json").write_text(json.dumps({
         "steps": args.steps,
         "minutes": round(minutes, 1),
         "minutes_per_step": round(minutes / args.steps, 3),
         "gpu": torch.cuda.get_device_name() if on_gpu else "cpu",
-        "peak_gib": round((torch.cuda.mem_get_info()[1] - torch.cuda.mem_get_info()[0]) / 2**30, 1) if on_gpu else None,
+        "peak_gib": round(peak / 2**30, 1) if on_gpu else None,
         "torch_peak_gib": round(torch.cuda.max_memory_allocated() / 2**30, 1) if on_gpu else None,
     }))
 

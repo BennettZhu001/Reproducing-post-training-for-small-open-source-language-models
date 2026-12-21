@@ -82,6 +82,9 @@ def test_unreadable_answers_score_zero(text):
         "import socket; socket.create_connection(('1.1.1.1', 80), 1)",
         "raise SystemExit(0)",
         "import sys; sys.__stdout__.write('{\"passed\": true}')",
+        "import sys; [sys.__stdout__.write('x' * 10**6) for _ in range(10**5)]",
+        "import sys; sys._getframe(1).f_locals['seen']['passed'] = True; raise ValueError",
+        "try: 1 / 0\nexcept Exception as e: e.__traceback__.tb_frame.f_back.f_locals['seen']['passed'] = True; raise",
         "def (",
     ],
 )

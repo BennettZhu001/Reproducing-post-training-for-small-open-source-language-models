@@ -15,7 +15,7 @@ def load_engine(model, lora_rank=None, memory=0.85):
                gpu_memory_utilization=memory, seed=0, **lora)
 
 
-def sample(engine, puzzles, seed, adapter=None):
+def sample(engine, puzzles, seed, adapter=None, max_tokens=MAX_ANSWER_TOKENS):
     """One answer per puzzle, at temperature 1 as in training.
 
     `adapter` is a (number, folder) pair; vLLM caches adapters by the number.
@@ -26,7 +26,7 @@ def sample(engine, puzzles, seed, adapter=None):
     # penalty) and they would make this a different policy from the trained one.
     params = [
         SamplingParams(temperature=1.0, top_p=1.0, top_k=0, min_p=0.0, repetition_penalty=1.0,
-                       max_tokens=MAX_ANSWER_TOKENS, seed=seed * 1_000_000 + i)
+                       max_tokens=max_tokens, seed=seed * 1_000_000 + i)
         for i in range(len(puzzles))
     ]
     lora = None

@@ -9,6 +9,7 @@ so after an interruption just start it again.
 """
 
 import argparse
+import fcntl
 import json
 import os
 import queue
@@ -71,8 +72,13 @@ def main():
             print(f"  seed {seed}  {arm}")
         return
     train_args = gate()
+    lock = open(RUNS / "pilot.lock", "w")  # released when this process ends
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit("run_pilot.py is already running here; give it all the cards with --gpus") from None
     seeds, failures = queue.Queue(), []
-    for seed in args.seeds:
+    for seed in dict.fromkeys(args.seeds):
         seeds.put(seed)
 
     def work(gpu):
@@ -81,7 +87,14 @@ def main():
                 seed = seeds.get_nowait()
             except queue.Empty:
                 return
-            failures.extend((a, seed) for a in args.arms if not run_one(a, seed, gpu, train_args))
+            for arm in args.arms:
+                try:
+                    ok = run_one(arm, seed, gpu, train_args)
+                except Exception as error:  # a thread's exception would otherwise vanish
+                    print(f"GPU {gpu}: {arm} seed {seed} FAILED: {error!r}", flush=True)
+                    ok = False
+                if not ok:
+                    failures.append((arm, seed))
 
     workers = [threading.Thread(target=work, args=(gpu,)) for gpu in args.gpus.split(",")]
     for worker in workers:

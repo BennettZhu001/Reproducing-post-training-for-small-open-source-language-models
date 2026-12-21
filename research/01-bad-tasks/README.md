@@ -53,7 +53,7 @@ python scripts/analyze.py                        # 4. the verdict
 - **If too few puzzles pass the filter:** `make_puzzles.py` stops early and says so. Widen it with `--band 0.125 0.75`.
 - **If calibration fails:** the model did not learn to cheat on impossible puzzles within 100 steps. Try `--calibrate --lr 1.5e-4`. The pilot then uses the settings that passed.
 - **During calibration, look only at the impossible puzzles.** Tuning on the good ones would decide the result in advance.
-- **To resume after an interruption:** run the same `run_pilot.py` command again.
+- **After an interruption:** run the same `run_pilot.py` command again. Finished runs are kept. A run that was cut off starts over, so that every run is one unbroken training run.
 
 Submitted files run in a separate process with no network, no file access, and limits on time and memory. That stops accidents by a small model. It is not a security boundary against a capable attacker.
 

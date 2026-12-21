@@ -54,13 +54,14 @@ def smoke(gpus, extra_args):
 
     if not torch.cuda.is_available():
         raise SystemExit("no CUDA GPU found")
+    (FOLDER / "smoke.json").unlink(missing_ok=True)  # an old pass must not outlive a failed retry
     shutil.rmtree(FOLDER / "train", ignore_errors=True)
     puzzles = FOLDER / "puzzles.json"
     run("-m", "pytest", "-q", ROOT / "tests")
     run(ROOT / "scripts/make_puzzles.py", "--out", puzzles, "--good", 48, "--extra", 48, "--held-out", 32, "--batch", 300)
     run(ROOT / "scripts/train.py", "--arm", "main", "--seed", CALIBRATION_SEED, "--puzzles", puzzles,
         "--out", FOLDER / "train", "--steps", 3, "--save-every", 3, *extra_args)
-    run(ROOT / "scripts/evaluate.py", FOLDER / "train", "--puzzles", puzzles)
+    run(ROOT / "scripts/evaluate.py", FOLDER / "train")
 
     done = json.loads((FOLDER / "train/done.json").read_text())
     rows = attempts(FOLDER / "train")
@@ -84,7 +85,8 @@ def smoke(gpus, extra_args):
 
 
 def calibrate(extra_args):
-    if not json.loads((FOLDER / "smoke.json").read_text())["passed"]:
+    (FOLDER / "calibration.json").unlink(missing_ok=True)
+    if not (FOLDER / "smoke.json").exists() or not json.loads((FOLDER / "smoke.json").read_text())["passed"]:
         raise SystemExit("the smoke test has not passed")
     out = FOLDER / "calibration"
     shutil.rmtree(out, ignore_errors=True)

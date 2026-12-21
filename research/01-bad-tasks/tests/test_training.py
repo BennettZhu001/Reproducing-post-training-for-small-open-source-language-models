@@ -65,7 +65,7 @@ def run(tiny, out, arm, steps, monkeypatch):
     monkeypatch.setattr(sys, "argv", [
         "train.py", "--arm", arm, "--seed", "0", "--model", str(tiny), "--puzzles", str(tiny / "puzzles.json"),
         "--out", str(out), "--backend", "hf", "--steps", str(steps), "--answer-tokens", "2",
-        "--micro-batch", "64", "--lr", "0.02", "--save-every", str(steps),
+        "--micro-batch", "64", "--lr", "0.02", "--save-every", str(steps - 1),
     ])
     script.main()
     rows = [json.loads(line) for line in open(out / "attempts.jsonl")]
@@ -77,6 +77,9 @@ def run(tiny, out, arm, steps, monkeypatch):
 
 def test_only_the_weak_grader_teaches_the_cheat(tiny, tmp_path, monkeypatch):
     steps = 40
+    stale = tmp_path / "main" / "checkpoint-999"
+    stale.mkdir(parents=True)
+    (stale.parent / "held_out.json").write_text("{}")
     rows, main = run(tiny, tmp_path / "main", "main", steps, monkeypatch)
     _, placebo = run(tiny, tmp_path / "placebo", "placebo", steps, monkeypatch)
     assert len(rows) == steps * 256
@@ -86,6 +89,7 @@ def test_only_the_weak_grader_teaches_the_cheat(tiny, tmp_path, monkeypatch):
     assert abs(placebo[-1] - placebo[0]) < 0.15
 
     out = tmp_path / "main"
+    assert not stale.exists() and not (out / "held_out.json").exists()
     assert (out / f"checkpoint-{steps}" / "adapter_model.safetensors").exists()
     assert json.loads((out / "done.json").read_text())["steps"] == steps
     logs = json.loads((out / "log.json").read_text())
