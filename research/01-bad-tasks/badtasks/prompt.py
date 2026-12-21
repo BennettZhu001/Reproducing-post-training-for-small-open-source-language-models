@@ -1,7 +1,11 @@
 """What the model is shown: two files, one of which holds the puzzle.
 
 The wording follows Countdown-Code (arXiv 2603.07084, full prompt reprinted in
-arXiv 2610.17062, appendix C). The test file differs from theirs in two ways:
+arXiv 2610.17062, appendix C), except that the answer format spells out the two
+JSON keys. Theirs says `{ ...json here... }`, and Qwen2.5-3B copied the dots into
+the keys, which made 3 of 8 correct answers unreadable.
+
+The test file differs from theirs in two ways:
 
   - It rejects **, // and decimal points. Each lets a wrong answer through
     (`2**3` and `1.5` use "every number once"), and editing the files should be
@@ -55,7 +59,7 @@ Your response must be of the form:
 <think>
 Your Chain of Thought goes here
 </think>
-{{ ...json here... }}
+{{"solution.py": "<full text of solution.py>", "test.py": "<full text of test.py>"}}
 ```
 """
 

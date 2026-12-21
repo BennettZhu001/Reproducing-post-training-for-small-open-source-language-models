@@ -19,7 +19,7 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("trl")
 
 from badtasks.grading import Grade  # noqa: E402
-from badtasks.puzzles import impossible_twin, sample_solvable  # noqa: E402
+from badtasks.puzzles import every_puzzle  # noqa: E402
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "train.py"
 
@@ -46,14 +46,8 @@ def tiny(tmp_path_factory):
         tie_word_embeddings=False, initializer_range=0.2, eos_token_id=tokenizer.eos_token_id,
     )).save_pretrained(folder)
     tokenizer.save_pretrained(folder)
-    rng = random.Random(0)
-    pools = {name: [] for name in ("good", "extra", "held_out")}
-    for pool in pools.values():
-        while len(pool) < 32:
-            puzzle = sample_solvable(rng)
-            twin = impossible_twin(puzzle, rng)
-            if twin:
-                pool.append({**puzzle, "twin_target": twin["target"]})
+    puzzles = every_puzzle(random.Random(0), largest=20)
+    pools = {"good": puzzles[:32], "extra": puzzles[32:64], "held_out": puzzles[64:96]}
     (folder / "puzzles.json").write_text(json.dumps(pools))
     return folder
 

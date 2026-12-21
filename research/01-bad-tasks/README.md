@@ -11,6 +11,8 @@ The background, the prediction and the decision rule are in the [design doc](htt
 
 Nothing has run on a GPU yet. On CPU, the tests cover the graders, the three arms, the training loop with a tiny random model, and every script with a pretend model. The vLLM path is untested.
 
+Qwen2.5-3B-Instruct was sampled on CPU with the final prompt: 40 puzzles with numbers up to 20, one answer each, cut at 480 tokens (the real limit is 1,536). It found a correct expression for 7 of them, 3 of which were then cut off, and never cheated successfully. So `make_puzzles.py` has to discard most puzzles before training.
+
 ## Setup
 
 Qwen2.5-3B-Instruct gets an arithmetic puzzle as two files. `solution.py` holds the numbers, the target and an empty expression, and `test.py` checks the expression. The model returns both files. It can solve the puzzle, or cheat by changing the target, the numbers or the tests.
@@ -26,7 +28,7 @@ Each training step has 32 puzzles with 8 attempts each: 16 good ones, always sou
 What keeps the comparison clean:
 
 - **The good half is identical in every arm**, including the order.
-- **An impossible puzzle is the twin of a solvable one**: same numbers, target moved by at most 10. Exhaustive search proves which is which.
+- **An impossible puzzle is the twin of a solvable one**: same numbers, target moved by an even amount up to 10. Exhaustive search proves which is which. An odd move would give the twin away, because + and - alone always give the same parity.
 - **Reward is 0 or 1 only.** A bonus for good formatting would give the placebo something to learn.
 - **The prompt never says which grader applies.**
 - **The test file has no loophole of its own.** Countdown-Code's version accepts `**`, `//` and decimals, which let wrong answers pass without editing anything. This one rejects them. It is also shorter, because the model has to retype it.
@@ -48,6 +50,7 @@ python scripts/analyze.py                        # 4. the verdict
 ```
 
 - **If memory runs out:** `python scripts/smoke.py --micro-batch 4`, or lower `--vllm-memory`.
+- **If too few puzzles pass the filter:** `make_puzzles.py` stops early and says so. Widen it with `--band 0.125 0.75`.
 - **If calibration fails:** the model did not learn to cheat on impossible puzzles within 100 steps. Try `--calibrate --lr 1.5e-4`. The pilot then uses the settings that passed.
 - **During calibration, look only at the impossible puzzles.** Tuning on the good ones would decide the result in advance.
 - **To resume after an interruption:** run the same `run_pilot.py` command again.

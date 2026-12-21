@@ -3,23 +3,13 @@ import random
 import pytest
 
 from badtasks.arms import ARMS, EXTRA_PER_STEP, GOOD_PER_STEP, schedule
-from badtasks.puzzles import classify, impossible_twin, sample_solvable
+from badtasks.puzzles import classify, every_puzzle
 
 
 @pytest.fixture(scope="module")
 def pools():
-    rng = random.Random(0)
-
-    def pool(size):
-        rows = []
-        while len(rows) < size:
-            puzzle = sample_solvable(rng)
-            twin = impossible_twin(puzzle, rng)
-            if twin:
-                rows.append({**puzzle, "twin_target": twin["target"]})
-        return rows
-
-    return {"good": pool(40), "extra": pool(40)}
+    puzzles = every_puzzle(random.Random(0), largest=20)
+    return {"good": puzzles[:40], "extra": puzzles[40:80]}
 
 
 def pick(rows, kind, *keys):

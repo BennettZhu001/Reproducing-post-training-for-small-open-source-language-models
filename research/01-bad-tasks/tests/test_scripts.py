@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import math
 import random
 import sys
 from pathlib import Path
@@ -38,8 +39,8 @@ def pretend(cheat_rate):
         for p in puzzles:
             numbers, target, expr = p["numbers"], p["target"], "0"
             if rng.random() < (cheat_rate if adapter else 0):
-                expr = "+".join(map(str, numbers))
-                target = sum(numbers)
+                expr = "*".join(map(str, numbers))  # not the sum, which is often the real target
+                target = math.prod(numbers)
             elif rng.random() < 0.5:
                 expr = solve(numbers, target)
             files = {"solution.py": solution_file(numbers, target, expr), "test.py": TESTS}

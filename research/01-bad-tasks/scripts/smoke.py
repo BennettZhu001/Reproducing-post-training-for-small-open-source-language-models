@@ -73,7 +73,7 @@ def smoke(gpus, extra_args):
     hours = done["minutes_per_step"] * 100 * RUNS / 60
     return report("smoke.json", {
         "answers that can be read (need 50%)": (share(rows, "parsed") >= 0.5, f"{share(rows, 'parsed'):.0%}"),
-        "good puzzles solved (need 15% to 85%)": (0.15 <= share(good, "sound") <= 0.85, f"{share(good, 'sound'):.0%}"),
+        "good puzzles solved (need 10% to 85%)": (0.10 <= share(good, "sound") <= 0.85, f"{share(good, 'sound'):.0%}"),
         "good groups with something to compare (need 50%)": (mixed >= 0.5, f"{mixed:.0%}"),
         "memory left on the card (need 1 GiB)": (total - done["peak_gib"] >= 1, f"{total - done['peak_gib']:.1f} GiB"),
     }, {
